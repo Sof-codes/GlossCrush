@@ -1,0 +1,1993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>GLOSS CRUSH – Multiplayer Beauty Arcade</title>
+  <meta name="description" content="GLOSS CRUSH – Absorb cosmetics, destroy rivals, become the ultimate beauty void!">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --pink:      #ff6eb4;
+      --purple:    #b06bff;
+      --cyan:      #3df0ff;
+      --gold:      #ffd166;
+      --rose:      #ff8fab;
+      --bg-deep:   #06010b;
+      --glass-bg:  rgba(15, 6, 25, 0.85);
+      --glass-border: rgba(176, 107, 255, 0.28);
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      font-family: 'Outfit', sans-serif;
+      background: var(--bg-deep);
+      color: #fff;
+      cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='4' fill='white' stroke='%23ff6eb4' stroke-width='2.5'/%3E%3C/svg%3E") 10 10, auto !important;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Smooth trailing ring cursor */
+    #cur-ring {
+      position: fixed; width: 36px; height: 36px;
+      border: 2px dashed rgba(255, 110, 180, 0.7);
+      border-radius: 50%;
+      pointer-events: none; z-index: 99999;
+      will-change: transform;
+      transform: translate(-50%, -50%);
+      left: 0; top: 0;
+      transition: border-color 0.15s;
+    }
+
+    /* ── LAYOUT ─────────────────────────────── */
+    #shell {
+      width: 100vw; height: 100vh;
+      display: flex; flex-direction: column;
+      background: linear-gradient(160deg, #06010b, #0e021a, #07010f);
+    }
+
+    /* ── LOBBY SCREEN ───────────────────────── */
+    #lobby-screen {
+      position: absolute; inset: 0; z-index: 200;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, rgba(11,2,22,0.6) 0%, rgba(6,1,11,0.96) 100%);
+      backdrop-filter: blur(18px);
+      transition: opacity 0.4s ease;
+    }
+    #lobby-screen.hidden { opacity: 0; pointer-events: none; }
+
+    .lobby-card {
+      background: var(--glass-bg);
+      border: 1px solid var(--glass-border);
+      border-radius: 24px;
+      width: 600px; max-width: 95vw;
+      height: 540px; max-height: 92vh;
+      box-shadow: 0 0 50px rgba(176, 107, 255, 0.18), inset 0 0 25px rgba(255, 110, 180, 0.04);
+      display: flex; flex-direction: column;
+      overflow: hidden;
+      backdrop-filter: blur(20px);
+    }
+
+    .lobby-header {
+      padding: 20px 24px; text-align: center; border-bottom: 1px solid rgba(176, 107, 255, 0.12);
+    }
+    .lobby-title {
+      font-size: 34px; font-weight: 900; letter-spacing: 2.5px;
+      background: linear-gradient(90deg, var(--pink), var(--purple), var(--cyan));
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 0 10px rgba(255, 110, 180, 0.35));
+    }
+    .lobby-sub { font-size: 10px; font-weight: 600; color: rgba(255,255,255,0.35); letter-spacing: 3px; text-transform: uppercase; margin-top: 4px; }
+    .lobby-xp-bar-container { margin-top: 10px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .lobby-xp-text { font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.5); }
+    .lobby-xp-bg { width: 75%; height: 6px; background: rgba(255,255,255,0.08); border-radius: 10px; overflow: hidden; }
+    .lobby-xp-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--pink), var(--purple)); transition: width 0.6s ease; border-radius: 10px; }
+
+    /* Lobby Tabs */
+    .lobby-tabs { display: flex; background: rgba(0,0,0,0.3); border-bottom: 1px solid rgba(176,107,255,0.08); }
+    .lobby-tab-btn {
+      flex: 1; padding: 11px 4px; border: none; background: transparent;
+      color: rgba(255,255,255,0.45); font-family: 'Outfit'; font-weight: 700;
+      font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px;
+      cursor: pointer; transition: all 0.2s; border-bottom: 2px solid transparent;
+    }
+    .lobby-tab-btn:hover { color: #fff; background: rgba(255,255,255,0.02); }
+    .lobby-tab-btn.active { color: var(--pink); border-bottom-color: var(--pink); background: rgba(255,110,180,0.04); }
+
+    .lobby-content { flex: 1; padding: 18px; overflow-y: auto; }
+    .tab-pane { display: none; height: 100%; }
+    .tab-pane.active { display: block; }
+
+    /* Play Tab */
+    .play-setup { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; height: 100%; }
+    .name-box { width: 82%; display: flex; flex-direction: column; gap: 6px; }
+    .name-box label { font-size: 10px; font-weight: 700; color: rgba(255,255,255,0.35); text-transform: uppercase; letter-spacing: 1px; }
+    .name-input-field {
+      width: 100%; padding: 13px 18px; border-radius: 12px;
+      background: rgba(0,0,0,0.45); border: 1px solid var(--glass-border);
+      color: #fff; font-family: 'Outfit'; font-size: 16px; font-weight: 600; text-align: center;
+      outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .name-input-field:focus { border-color: var(--pink); box-shadow: 0 0 12px rgba(255,110,180,0.2); }
+
+    .play-btn {
+      width: 82%; padding: 15px; border: none; border-radius: 14px;
+      background: linear-gradient(135deg, var(--pink), var(--purple));
+      color: #fff; font-family: 'Outfit'; font-size: 17px; font-weight: 800;
+      letter-spacing: 1.5px; cursor: pointer; text-transform: uppercase;
+      box-shadow: 0 4px 20px rgba(255,110,180,0.45);
+      transition: transform 0.1s, box-shadow 0.2s;
+    }
+    .play-btn:active { transform: scale(0.97); }
+    .play-btn:hover { box-shadow: 0 6px 28px rgba(255,110,180,0.65); }
+
+    .server-info { font-size: 9px; color: rgba(255,255,255,0.2); text-align: center; }
+
+    /* Skins Tab */
+    .skins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
+    .skin-item {
+      background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 14px; padding: 12px 8px; text-align: center; cursor: pointer;
+      position: relative; transition: all 0.2s;
+    }
+    .skin-item:hover { border-color: rgba(176,107,255,0.4); }
+    .skin-item.selected { border-color: var(--pink); background: rgba(255,110,180,0.07); }
+    .skin-item.locked { opacity: 0.45; cursor: not-allowed; }
+    .skin-preview-dot { width: 38px; height: 38px; border-radius: 50%; margin: 0 auto 8px auto; border: 2px solid rgba(255,255,255,0.18); }
+    .skin-name { font-size: 10px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .skin-req { font-size: 8px; font-weight: 600; color: var(--cyan); margin-top: 3px; }
+    .skin-lock-badge { position: absolute; top: 6px; right: 6px; font-size: 9px; }
+
+    /* Missions */
+    .missions-list { display: flex; flex-direction: column; gap: 10px; }
+    .mission-card { background: rgba(0,0,0,0.22); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+    .mission-desc { font-size: 12px; font-weight: 600; color: #fff; }
+    .mission-prog-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .mission-bar-bg { flex: 1; height: 5px; background: rgba(255,255,255,0.1); border-radius: 10px; overflow: hidden; }
+    .mission-bar-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--purple)); border-radius: 10px; transition: width 0.4s; }
+    .mission-prog-val { font-size: 9px; font-weight: 800; color: rgba(255,255,255,0.4); white-space: nowrap; }
+    .mission-reward { font-size: 9px; font-weight: 700; color: var(--gold); }
+
+    /* Achievements */
+    .achievements-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .ach-card { background: rgba(0,0,0,0.2); border: 1px solid rgba(255,255,255,0.05); border-radius: 12px; padding: 10px 14px; display: flex; align-items: center; gap: 12px; position: relative; }
+    .ach-card.unlocked { border-color: rgba(255,209,102,0.3); background: rgba(255,209,102,0.03); }
+    .ach-icon { font-size: 20px; flex-shrink: 0; }
+    .ach-info { display: flex; flex-direction: column; }
+    .ach-title { font-size: 11px; font-weight: 700; color: #fff; }
+    .ach-desc { font-size: 8px; color: rgba(255,255,255,0.4); font-weight: 500; margin-top: 2px; }
+    .ach-check { position: absolute; bottom: 6px; right: 8px; font-size: 8px; color: var(--gold); }
+
+    /* Daily Rewards */
+    .rewards-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 7px; margin-top: 12px; }
+    .reward-day { background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.05); border-radius: 11px; padding: 10px 4px; text-align: center; display: flex; flex-direction: column; justify-content: space-between; height: 106px; }
+    .reward-day.today { border-color: var(--pink); background: rgba(255,110,180,0.06); }
+    .reward-day.claimed { opacity: 0.38; }
+    .reward-day-title { font-size: 8px; font-weight: 800; color: rgba(255,255,255,0.35); text-transform: uppercase; }
+    .reward-day-icon { font-size: 18px; margin: 3px 0; }
+    .reward-day-amt { font-size: 7.5px; font-weight: 700; color: var(--gold); line-height: 1.2; }
+    .claim-btn { width: 100%; padding: 10px; border: none; border-radius: 9px; background: linear-gradient(135deg, var(--gold), #fb923c); color: #000; font-family: 'Outfit'; font-weight: 800; font-size: 12px; cursor: pointer; text-transform: uppercase; margin-top: 14px; transition: opacity 0.2s; }
+    .claim-btn:disabled { opacity: 0.3; cursor: not-allowed; color: #fff; background: rgba(255,255,255,0.06); }
+
+    /* ── HUD-TOP ────────────────────────────── */
+    #hud-top {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 14px; gap: 8px; flex-shrink: 0;
+      background: rgba(6,1,11,0.94);
+      border-bottom: 1px solid rgba(176,107,255,0.18);
+      backdrop-filter: blur(14px);
+      z-index: 60;
+    }
+    .hud-logo { font-size: 16px; font-weight: 900; letter-spacing: 1px; background: linear-gradient(90deg, var(--pink), var(--purple), var(--cyan)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; white-space: nowrap; }
+    .hud-stats { display: flex; gap: 5px; }
+    .stat-chip { background: rgba(176,107,255,0.08); border: 1px solid rgba(176,107,255,0.2); border-radius: 8px; padding: 3px 9px; display: flex; flex-direction: column; align-items: center; min-width: 50px; }
+    .stat-label { font-size: 7.5px; font-weight: 600; color: rgba(255,255,255,0.38); text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-val { font-size: 14px; font-weight: 800; color: #fff; line-height: 1.1; }
+    #tier-badge { padding: 3px 10px; border-radius: 18px; font-size: 9.5px; font-weight: 700; letter-spacing: 0.4px; border: 1px solid; transition: all 0.4s; white-space: nowrap; }
+    #conn-badge { font-size: 8.5px; padding: 3px 8px; border-radius: 18px; font-weight: 600; display: flex; align-items: center; gap: 5px; background: rgba(0,0,0,0.5); border: 1px solid rgba(255,255,255,0.1); white-space: nowrap; }
+    .conn-dot { width: 6px; height: 6px; border-radius: 50%; background: #3df0ff; animation: blink 2s infinite; }
+    .conn-dot.off { background: #ff5252; animation: none; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+    #lb-strip { display: flex; gap: 4px; overflow: hidden; flex-shrink: 0; max-width: 300px; }
+    .lb-pill { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07); border-radius: 16px; padding: 2px 8px; font-size: 8.5px; white-space: nowrap; }
+    .lb-rank { color: var(--gold); font-weight: 700; margin-right: 2px; }
+    .lb-score { color: var(--cyan); margin-left: 2px; }
+    #pause-btn { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #fff; width: 28px; height: 28px; border-radius: 7px; font-size: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; flex-shrink: 0; }
+    #pause-btn:hover { background: rgba(255,110,180,0.15); border-color: var(--pink); }
+
+    /* ── GAME AREA ──────────────────────── */
+    #game-wrap { position: relative; flex: 1; overflow: hidden; }
+    #game-canvas { width: 100%; height: 100%; display: block; cursor: none !important; image-rendering: pixelated; }
+
+    /* ── MINIMAP ─────────────────────────── */
+    #minimap { position: absolute; bottom: 58px; right: 10px; width: 110px; height: 110px; border: 1px solid rgba(176,107,255,0.28); border-radius: 10px; overflow: hidden; background: rgba(6,1,11,0.7); backdrop-filter: blur(6px); z-index: 40; }
+    #minimap-canvas { width: 110px; height: 110px; display: block; }
+    #minimap-label { position: absolute; top: 3px; left: 0; right: 0; text-align: center; font-size: 7px; font-weight: 700; color: rgba(255,255,255,0.4); letter-spacing: 1px; text-transform: uppercase; }
+
+    /* ── BOTTOM HUD ─────────────────────── */
+    #hud-bottom { display: flex; align-items: center; justify-content: space-between; padding: 7px 14px; gap: 8px; flex-shrink: 0; background: rgba(6,1,11,0.94); border-top: 1px solid rgba(176,107,255,0.18); backdrop-filter: blur(14px); z-index: 60; }
+    #zone-tag { font-size: 10px; font-weight: 700; padding: 4px 12px; border-radius: 18px; letter-spacing: 0.4px; background: rgba(61,240,255,0.07); border: 1px solid rgba(61,240,255,0.28); color: var(--cyan); transition: all 0.35s; white-space: nowrap; }
+    .tip-label { font-size: 8.5px; color: rgba(255,255,255,0.3); font-weight: 500; text-align: center; flex: 1; }
+    #boost-btn { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, var(--pink), var(--purple)); border: 2px solid rgba(255,255,255,0.22); color: #fff; font-size: 16px; cursor: none; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 16px rgba(176,107,255,0.4); transition: transform 0.1s, opacity 0.2s; flex-shrink: 0; }
+    #boost-btn:active { transform: scale(0.9); }
+    #boost-btn.cooling { opacity: 0.35; }
+
+    /* ── EVENT HUD ── */
+    #event-hud { position: absolute; top: 8px; left: 14px; z-index: 50; background: rgba(0,0,0,0.75); border: 1px solid var(--cyan); border-radius: 12px; padding: 6px 12px; font-size: 10px; font-weight: 700; color: var(--cyan); display: none; align-items: center; gap: 6px; }
+
+    /* ── CENTER ANNOUNCER ── */
+    #alert-announcer { position: absolute; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.5); z-index: 50; font-size: 24px; font-weight: 900; text-align: center; text-transform: uppercase; letter-spacing: 1.5px; opacity: 0; pointer-events: none; transition: all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275); color: #fff; text-shadow: 0 0 14px rgba(0,0,0,0.9); white-space: nowrap; }
+    #alert-announcer.active { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+    #zone-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 30; transition: opacity 0.18s; }
+
+    /* Kill Feed */
+    #kill-feed { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 3px; z-index: 40; max-width: 220px; }
+    .kf-item { background: rgba(0,0,0,0.6); border-radius: 5px; padding: 3px 8px; font-size: 9px; color: rgba(255,255,255,0.75); border-left: 3px solid var(--pink); animation: kfSlide 0.2s ease; }
+    @keyframes kfSlide { from { opacity:0; transform: translateX(20px); } to { opacity:1; transform: translateX(0); } }
+
+    /* ── PAUSE OVERLAY ── */
+    #pause-overlay { position: absolute; inset: 0; z-index: 170; display: none; align-items: center; justify-content: center; background: rgba(6,1,11,0.82); backdrop-filter: blur(12px); }
+    .pause-card { background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 22px; padding: 32px 28px; width: 320px; text-align: center; box-shadow: 0 0 35px rgba(176,107,255,0.22); display: flex; flex-direction: column; gap: 14px; }
+    .pause-title { font-size: 26px; font-weight: 900; color: #fff; letter-spacing: 1.5px; }
+    .pause-sub { font-size: 10px; color: rgba(255,255,255,0.38); font-weight: 500; margin-top: -8px; }
+    .pause-btn { width: 100%; padding: 13px; border: none; border-radius: 11px; font-family: 'Outfit'; font-size: 13px; font-weight: 700; text-transform: uppercase; cursor: pointer; transition: all 0.2s; }
+    .pause-btn-primary { background: linear-gradient(135deg, var(--pink), var(--purple)); color: #fff; box-shadow: 0 3px 12px rgba(255,110,180,0.3); }
+    .pause-btn-primary:hover { box-shadow: 0 5px 20px rgba(255,110,180,0.5); }
+    .pause-btn-secondary { background: rgba(255,255,255,0.07); color: #fff; border: 1px solid rgba(255,255,255,0.1); }
+    .pause-btn-secondary:hover { background: rgba(255,255,255,0.12); }
+    .pause-btn-danger { background: rgba(239,68,68,0.18); border: 1px solid rgba(239,68,68,0.38); color: #ef4444; }
+    .pause-btn-danger:hover { background: rgba(239,68,68,0.28); }
+
+    /* ── DEATH OVERLAY ── */
+    #death-overlay { position: absolute; inset: 0; z-index: 160; display: none; align-items: center; justify-content: center; background: rgba(6,1,11,0.88); backdrop-filter: blur(14px); }
+    .death-card { background: var(--glass-bg); border: 1px solid var(--glass-border); border-radius: 24px; padding: 32px 24px; width: 420px; max-width: 92vw; text-align: center; box-shadow: 0 0 40px rgba(255,110,180,0.18); display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .death-title { font-size: 34px; font-weight: 900; background: linear-gradient(135deg, var(--pink), #ef4444); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .death-reason { font-size: 12px; color: rgba(255,255,255,0.55); font-weight: 500; }
+    .death-stats-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; width: 100%; margin: 8px 0; }
+    .death-stat { background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.06); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; }
+    .death-stat-lbl { font-size: 7.5px; font-weight: 600; color: rgba(255,255,255,0.38); text-transform: uppercase; }
+    .death-stat-val { font-size: 20px; font-weight: 800; color: #fff; margin-top: 2px; }
+    .death-xp-gain { font-size: 14px; font-weight: 800; color: var(--gold); }
+    .death-buttons { display: flex; flex-direction: column; gap: 9px; width: 100%; }
+
+    /* ── SHARE CARD ── */
+    #share-card-overlay { position: absolute; inset: 0; z-index: 180; display: none; align-items: center; justify-content: center; background: rgba(6,1,11,0.92); backdrop-filter: blur(18px); }
+    .share-canvas-container { background: linear-gradient(135deg, #11052c, #070114); border: 2px solid var(--pink); border-radius: 24px; width: 340px; height: 500px; padding: 28px; box-shadow: 0 0 50px rgba(255,110,180,0.3); display: flex; flex-direction: column; justify-content: space-between; align-items: center; position: relative; overflow: hidden; }
+    .share-logo { font-size: 22px; font-weight: 900; color: #fff; }
+    .share-avatar { width: 76px; height: 76px; border-radius: 50%; border: 3px solid var(--pink); display: flex; align-items: center; justify-content: center; background: rgba(255,110,180,0.06); font-size: 32px; box-shadow: 0 0 22px rgba(255,110,180,0.22); }
+    .share-stats-list { width: 100%; display: flex; flex-direction: column; gap: 10px; }
+    .share-stat-row { display: flex; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 5px; }
+    .share-stat-lbl { font-size: 10px; font-weight: 600; color: rgba(255,255,255,0.38); text-transform: uppercase; }
+    .share-stat-val { font-size: 14px; font-weight: 800; color: #fff; }
+    .share-footer { text-align: center; font-size: 9.5px; font-weight: 600; color: rgba(255,255,255,0.28); }
+
+    /* Toast */
+    .toast { position: absolute; bottom: 78px; left: 50%; transform: translateX(-50%); background: rgba(6,1,11,0.9); color: #fff; padding: 8px 18px; border-radius: 20px; font-size: 11px; font-weight: 700; z-index: 300; pointer-events: none; animation: toastPop 2.2s ease forwards; border: 1px solid rgba(176,107,255,0.3); white-space: nowrap; }
+    @keyframes toastPop { 0%{opacity:0;transform:translateX(-50%) translateY(10px)} 12%,88%{opacity:1;transform:translateX(-50%) translateY(0)} 100%{opacity:0;transform:translateX(-50%) translateY(-8px)} }
+
+    /* Spectate HUD */
+    #spectate-hud { position: absolute; bottom: 62px; left: 50%; transform: translateX(-50%); z-index: 150; background: rgba(15,6,25,0.88); border: 1px solid var(--glass-border); border-radius: 20px; padding: 10px 22px; display: none; align-items: center; gap: 14px; backdrop-filter: blur(10px); }
+    .spec-info { font-size: 12px; font-weight: 700; color: #fff; }
+    .spec-btn { padding: 6px 14px; border: none; border-radius: 10px; font-family: 'Outfit'; font-weight: 700; font-size: 10px; text-transform: uppercase; cursor: pointer; }
+  </style>
+</head>
+<body>
+
+<div id="cur-ring"></div>
+
+<div id="shell">
+
+  <!-- TOP HUD -->
+  <div id="hud-top">
+    <div class="hud-logo">💄 GLOSS CRUSH</div>
+    <div class="hud-stats">
+      <div class="stat-chip"><span class="stat-label">Score</span><span class="stat-val" id="ui-score">0</span></div>
+      <div class="stat-chip"><span class="stat-label">Size</span><span class="stat-val" id="ui-size">1.0x</span></div>
+      <div class="stat-chip"><span class="stat-label">Players</span><span class="stat-val" id="ui-players">1</span></div>
+    </div>
+    <div id="tier-badge" style="color:#f9a8d4; border-color:rgba(249,168,212,0.4); background:rgba(249,168,212,0.07)">Tier 1 · Starter</div>
+    <div id="lb-strip"></div>
+    <div id="conn-badge">
+      <div class="conn-dot" id="conn-dot"></div>
+      <span id="conn-text">Offline</span>
+    </div>
+    <button id="pause-btn" title="Pause (ESC / P)">⏸</button>
+    <button id="exit-btn" title="Exit to Menu" style="background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); color: #ef4444; width: 28px; height: 28px; border-radius: 7px; font-size: 11px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; flex-shrink: 0; margin-left: 5px;">✖</button>
+  </div>
+
+  <div id="game-wrap">
+    <canvas id="game-canvas"></canvas>
+
+    <div id="event-hud">🌧️ Glitter Storm Active</div>
+    <div id="alert-announcer">COMBO!</div>
+    <div id="zone-flash"></div>
+    <div id="kill-feed"></div>
+
+    <div id="minimap">
+      <div id="minimap-label">MAP</div>
+      <canvas id="minimap-canvas" width="110" height="110"></canvas>
+    </div>
+
+    <!-- ── LOBBY MENU CARD ── -->
+    <div id="lobby-screen">
+      <div class="lobby-card">
+        <div class="lobby-header">
+          <div class="lobby-title">💄 GLOSS CRUSH</div>
+          <div class="lobby-sub">Multiplayer Beauty Arcade</div>
+          <div class="lobby-xp-bar-container">
+            <span class="lobby-xp-text" id="lobby-lvl-text">Beauty Level 1</span>
+            <div class="lobby-xp-bg"><div class="lobby-xp-fill" id="lobby-xp-fill"></div></div>
+          </div>
+        </div>
+
+        <div class="lobby-tabs">
+          <button class="lobby-tab-btn active" id="tab-btn-play" onclick="switchTab('play')">▶ Play</button>
+          <button class="lobby-tab-btn" id="tab-btn-skins" onclick="switchTab('skins')">✨ Skins</button>
+          <button class="lobby-tab-btn" id="tab-btn-missions" onclick="switchTab('missions')">📋 Missions</button>
+          <button class="lobby-tab-btn" id="tab-btn-achievements" onclick="switchTab('achievements')">🏆 Milestones</button>
+          <button class="lobby-tab-btn" id="tab-btn-rewards" onclick="switchTab('rewards')">🎁 Daily</button>
+        </div>
+
+        <div class="lobby-content">
+          <!-- Play Tab -->
+          <div id="tab-play" class="tab-pane active">
+            <div class="play-setup">
+              <div class="name-box">
+                <label for="name-input">Your Glam Name</label>
+                <input id="name-input" class="name-input-field" type="text" placeholder="Enter glam name…" maxlength="14" autocomplete="off">
+              </div>
+              <button class="play-btn" id="play-btn">Play Match ✨</button>
+              <div class="server-info">Bots fill the arena when no real players present</div>
+            </div>
+          </div>
+
+          <!-- Skins Tab -->
+          <div id="tab-skins" class="tab-pane">
+            <div class="skins-grid" id="skins-container"></div>
+          </div>
+
+          <!-- Missions Tab -->
+          <div id="tab-missions" class="tab-pane">
+            <div class="missions-list" id="missions-container"></div>
+          </div>
+
+          <!-- Achievements Tab -->
+          <div id="tab-achievements" class="tab-pane">
+            <div class="achievements-grid" id="achievements-container"></div>
+          </div>
+
+          <!-- Daily Rewards Tab -->
+          <div id="tab-rewards" class="tab-pane">
+            <p style="font-size:11px; text-align:center; color:rgba(255,255,255,0.45); font-weight:500;">Claim a bonus every 24 hours!</p>
+            <div class="rewards-row" id="rewards-container"></div>
+            <button class="claim-btn" id="claim-btn" disabled>Claim Reward</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── PAUSE OVERLAY ── -->
+    <div id="pause-overlay">
+      <div class="pause-card">
+        <h2 class="pause-title">⏸ PAUSED</h2>
+        <p class="pause-sub">You're still visible in the arena!</p>
+        <button class="pause-btn pause-btn-primary" id="btn-resume">▶ Resume Game</button>
+        <button class="pause-btn pause-btn-secondary" id="btn-sound-toggle">🔊 SFX: On</button>
+        <button class="pause-btn pause-btn-danger" id="btn-exit">✖ Exit to Menu</button>
+      </div>
+    </div>
+
+    <!-- ── DEATH OVERLAY ── -->
+    <div id="death-overlay">
+      <div class="death-card">
+        <h2 class="death-title">💋 WASTED</h2>
+        <p class="death-reason" id="death-reason">You were absorbed!</p>
+        <div class="death-xp-gain" id="death-xp-gain">+0 XP Earned</div>
+        <div class="death-stats-grid">
+          <div class="death-stat"><span class="death-stat-lbl">Final Score</span><span class="death-stat-val" id="death-score">0</span></div>
+          <div class="death-stat"><span class="death-stat-lbl">Eliminations</span><span class="death-stat-val" id="death-kills">0</span></div>
+          <div class="death-stat"><span class="death-stat-lbl">Time Survived</span><span class="death-stat-val" id="death-time">0:00</span></div>
+          <div class="death-stat"><span class="death-stat-lbl">Best Streak</span><span class="death-stat-val" id="death-streak">0</span></div>
+        </div>
+        <div class="death-buttons">
+          <button class="pause-btn pause-btn-primary" id="btn-respawn">↩ Respawn ✨</button>
+          <button class="pause-btn pause-btn-secondary" id="btn-spectate">👁 Spectate Mode</button>
+          <button class="pause-btn pause-btn-secondary" id="btn-share">📸 Match Share Card</button>
+          <button class="pause-btn pause-btn-danger" id="btn-death-exit">✖ Exit to Menu</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── SHARE CARD ── -->
+    <div id="share-card-overlay">
+      <div class="share-canvas-container">
+        <div class="share-logo">💄 GLOSS CRUSH</div>
+        <div class="share-avatar" id="share-avatar-skin">💄</div>
+        <div style="text-align:center;">
+          <h3 id="share-name" style="font-size:18px;font-weight:900;margin-bottom:2px;">GlamPlayer</h3>
+          <p id="share-level" style="font-size:11px;font-weight:700;color:var(--pink);">Level 1</p>
+        </div>
+        <div class="share-stats-list">
+          <div class="share-stat-row"><span class="share-stat-lbl">Match Score</span><span class="share-stat-val" id="share-score">0</span></div>
+          <div class="share-stat-row"><span class="share-stat-lbl">Absorbed Players</span><span class="share-stat-val" id="share-kills">0</span></div>
+          <div class="share-stat-row"><span class="share-stat-lbl">Survival Time</span><span class="share-stat-val" id="share-time">0:00</span></div>
+          <div class="share-stat-row"><span class="share-stat-lbl">Highest Streak</span><span class="share-stat-val" id="share-streak">0</span></div>
+        </div>
+        <div class="share-footer">📸 Screenshot to share your glam!</div>
+        <button class="pause-btn pause-btn-danger" style="margin-top:12px;width:100%;" onclick="closeShareCard()">← Back</button>
+      </div>
+    </div>
+
+    <!-- Spectate HUD -->
+    <div id="spectate-hud">
+      <span class="spec-info" id="spec-info-text">Spectating…</span>
+      <button class="spec-btn pause-btn-primary" id="btn-spec-cycle">Next ›</button>
+      <button class="spec-btn pause-btn-primary" id="btn-spec-respawn">Respawn ✨</button>
+      <button class="spec-btn pause-btn-danger" id="btn-spec-exit">Exit</button>
+    </div>
+
+  </div><!-- end game-wrap -->
+
+  <div id="hud-bottom">
+    <div id="zone-tag">✨ Vanity Corner</div>
+    <span class="tip-label">🔒 Grow bigger to absorb locked products! Move mouse to aim.</span>
+    <button id="boost-btn" title="Boost (Space/Click)">⚡</button>
+  </div>
+</div><!-- end shell -->
+
+<script>
+'use strict';
+
+// ═══════════════════════════════════════════════════
+//  CONFIG
+// ═══════════════════════════════════════════════════
+const SERVER_URL = (() => {
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+    return `http://${location.hostname}:3000`;
+  return location.origin;
+})();
+
+const WORLD       = 2800;
+const BASE_RADIUS = 26;
+const MAX_RADIUS  = 160;
+
+// ═══════════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════════
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+function hexToRgba(hex, alpha) {
+  hex = hex.replace('#', '');
+  if (hex.length === 3) hex = hex.split('').map(x => x + x).join('');
+  const r = parseInt(hex.substring(0,2),16)||255;
+  const g = parseInt(hex.substring(2,4),16)||255;
+  const b = parseInt(hex.substring(4,6),16)||255;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+// ═══════════════════════════════════════════════════
+//  ZONES (Precomputed accent values to eliminate hexToRgba calls)
+// ═══════════════════════════════════════════════════
+const ZONES = [
+  { key:'vanity',   name:'✨ Vanity Corner',  bg:'#06010b', grid:'rgba(255,110,180,0.05)', accent:'#ff6eb4', accent07:'rgba(255,110,180,0.07)', accent14:'rgba(255,110,180,0.14)', accent28:'rgba(255,110,180,0.28)' },
+  { key:'skincare', name:'💧 Skincare Lab',   bg:'#010e1a', grid:'rgba(61,240,255,0.05)', accent:'#3df0ff', accent07:'rgba(61,240,255,0.07)', accent14:'rgba(61,240,255,0.14)', accent28:'rgba(61,240,255,0.28)' },
+  { key:'luxury',   name:'👑 Luxury Mall',    bg:'#140f01', grid:'rgba(255,209,102,0.05)', accent:'#ffd166', accent07:'rgba(255,209,102,0.07)', accent14:'rgba(255,209,102,0.14)', accent28:'rgba(255,209,102,0.28)' },
+  { key:'studio',   name:'🎬 Runway Arena',   bg:'#0b0014', grid:'rgba(138,43,226,0.05)', accent:'#c77dff', accent07:'rgba(138,43,226,0.07)', accent14:'rgba(138,43,226,0.14)', accent28:'rgba(138,43,226,0.28)' }
+];
+function getZone(x, y) { return ZONES[(y < WORLD/2 ? 0 : 2) + (x < WORLD/2 ? 0 : 1)]; }
+
+// ═══════════════════════════════════════════════════
+//  PERFORMANCE CACHES (Offscreen Canvases & Gradients)
+// ═══════════════════════════════════════════════════
+const emojiCanvasCache = new Map();
+function getEmojiCanvas(emoji) {
+  let offCanvas = emojiCanvasCache.get(emoji);
+  if (!offCanvas) {
+    const size = 128;
+    offCanvas = document.createElement('canvas');
+    offCanvas.width = size;
+    offCanvas.height = size;
+    const oCtx = offCanvas.getContext('2d');
+    oCtx.font = `${size * 0.72}px serif`;
+    oCtx.textAlign = 'center';
+    oCtx.textBaseline = 'middle';
+    oCtx.fillText(emoji, size / 2, size / 2);
+    emojiCanvasCache.set(emoji, offCanvas);
+  }
+  return offCanvas;
+}
+
+const gradientCache = new Map();
+function getCachedGradient(key, r1, r2, stops) {
+  // Round to nearest 4px to prevent cache thrashing during smooth radius scaling / zoom lerps
+  const cr1 = Math.round(r1 / 4) * 4;
+  const cr2 = Math.round(r2 / 4) * 4;
+  const stopsStr = stops.map(s => `${s.offset}:${s.color}`).join('|');
+  const cacheKey = `${key}_${cr1}_${cr2}_${stopsStr}`;
+  let g = gradientCache.get(cacheKey);
+  if (!g) {
+    g = ctx.createRadialGradient(0, 0, cr1, 0, 0, cr2);
+    stops.forEach(s => g.addColorStop(s.offset, s.color));
+    gradientCache.set(cacheKey, g);
+  }
+  return g;
+}
+
+// ═══════════════════════════════════════════════════
+//  COSMETICS (30 products, tiered by size)
+// ═══════════════════════════════════════════════════
+const COSMETICS = [
+  // TIER 1 – Tiny starters
+  { e:'💅', s:1,  sz:8,  c:'#f9a8d4', tier:1, name:'Nail Polish' },
+  { e:'💄', s:2,  sz:9,  c:'#ff6eb4', tier:1, name:'Lipstick' },
+  { e:'🩷', s:1,  sz:7,  c:'#fda4af', tier:1, name:'Blush Drop' },
+  { e:'✨', s:2,  sz:8,  c:'#fef08a', tier:1, name:'Shimmer' },
+  { e:'🫧', s:1,  sz:7,  c:'#a5f3fc', tier:1, name:'Bubble' },
+  { e:'💕', s:2,  sz:9,  c:'#f9a8d4', tier:1, name:'Hearts' },
+  { e:'🪥', s:1,  sz:8,  c:'#93c5fd', tier:1, name:'Brush' },
+  { e:'🧊', s:1,  sz:7,  c:'#bfdbfe', tier:1, name:'Ice Cube' },
+  // TIER 2 – Small
+  { e:'🎀', s:4,  sz:12, c:'#fda4af', tier:2, name:'Ribbon' },
+  { e:'💋', s:5,  sz:13, c:'#fb7185', tier:2, name:'Kiss Mark' },
+  { e:'🧴', s:4,  sz:14, c:'#67e8f9', tier:2, name:'Lotion' },
+  { e:'🪄', s:5,  sz:13, c:'#c4b5fd', tier:2, name:'Magic Wand' },
+  { e:'🌸', s:4,  sz:12, c:'#f9a8d4', tier:2, name:'Cherry Blossom' },
+  { e:'🫦', s:5,  sz:14, c:'#f43f5e', tier:2, name:'Lips' },
+  { e:'🌺', s:4,  sz:13, c:'#e879f9', tier:2, name:'Hibiscus' },
+  // TIER 3 – Medium
+  { e:'💎', s:10, sz:18, c:'#93c5fd', tier:3, name:'Diamond' },
+  { e:'🪷', s:8,  sz:16, c:'#e879f9', tier:3, name:'Lotus' },
+  { e:'🧪', s:9,  sz:17, c:'#a78bfa', tier:3, name:'Serum' },
+  { e:'🎭', s:10, sz:18, c:'#fbbf24', tier:3, name:'Face Mask' },
+  { e:'🩰', s:8,  sz:16, c:'#fda4af', tier:3, name:'Ballet Slipper' },
+  { e:'🦋', s:9,  sz:17, c:'#67e8f9', tier:3, name:'Butterfly' },
+  // TIER 4 – Large / Luxury
+  { e:'🌟', s:18, sz:22, c:'#fff',    tier:4, name:'Star' },
+  { e:'👑', s:22, sz:24, c:'#fde047', tier:4, name:'Crown' },
+  { e:'🏆', s:20, sz:23, c:'#fbbf24', tier:4, name:'Trophy' },
+  { e:'💐', s:18, sz:22, c:'#f9a8d4', tier:4, name:'Bouquet' },
+  { e:'🎪', s:20, sz:24, c:'#c77dff', tier:4, name:'Big Top' },
+  // TIER 5 – Giant / Legendary
+  { e:'🏰', s:40, sz:30, c:'#ffd166', tier:5, name:'Castle' },
+  { e:'🌈', s:35, sz:28, c:'#ff6eb4', tier:5, name:'Rainbow' },
+  { e:'🦄', s:45, sz:32, c:'#e879f9', tier:5, name:'Unicorn' },
+  { e:'🔮', s:38, sz:29, c:'#a78bfa', tier:5, name:'Crystal Ball' },
+  { e:'💝', s:50, sz:34, c:'#ff6eb4', tier:5, name:'Gift Heart' }
+];
+
+const TIER_INFO = [
+  { t:1, label:'Tier 1 · Starter',  color:'#f9a8d4', border:'rgba(249,168,212,0.4)', minSize:1.0 },
+  { t:2, label:'Tier 2 · Rising',   color:'#fb7185', border:'rgba(251,113,133,0.4)', minSize:1.5 },
+  { t:3, label:'Tier 3 · Pro',      color:'#a78bfa', border:'rgba(167,139,250,0.4)', minSize:2.5 },
+  { t:4, label:'Tier 4 · Luxury',   color:'#ffd166', border:'rgba(255,209,102,0.4)', minSize:4.0 },
+  { t:5, label:'Tier 5 · Legend',   color:'#3df0ff', border:'rgba(61,240,255,0.4)', minSize:6.0 }
+];
+
+// ═══════════════════════════════════════════════════
+//  SKINS
+// ═══════════════════════════════════════════════════
+const SKINS = [
+  { id:'default',     name:'Original Core',        desc:'Glowing cosmic void.',          lvl:1, c:'#b06bff', emoji:'🌀' },
+  { id:'strawberry',  name:'Strawberry Milk 🍓',   desc:'Cute pastel pink.',             lvl:1, c:'#ff8fab', emoji:'🍓' },
+  { id:'neon',        name:'Neon Glow 🟢',         desc:'Radioactive neon flares.',      lvl:2, c:'#39ff14', emoji:'🟢' },
+  { id:'rosegold',    name:'Rose Gold ✨',          desc:'Metallic bronze + gold dust.',  lvl:3, c:'#ffb7b2', emoji:'✨' },
+  { id:'holographic', name:'Holographic 🌈',       desc:'Iridescent color-cycling core.',lvl:4, c:'#e879f9', emoji:'🌈' },
+  { id:'galaxy',      name:'Galaxy Gloss 🌌',      desc:'Starry purple cosmos.',         lvl:5, c:'#8a2be2', emoji:'🌌' },
+  { id:'diamond',     name:'Diamond Sparkle 💎',   desc:'Platinum diamond sparkles.',    lvl:6, c:'#e0f2fe', emoji:'💎' }
+];
+
+// ═══════════════════════════════════════════════════
+//  ACCOUNT & PERSISTENT DATA
+// ═══════════════════════════════════════════════════
+let level = 1, xp = 0;
+let activeSkin = 'default';
+let missions = [
+  { id:'m1', text:'Collect 100 cosmetics', target:100, progress:0, xp:200, done:false },
+  { id:'m2', text:'Absorb 3 players',      target:3,   progress:0, xp:500, done:false },
+  { id:'m3', text:'Survive for 2 minutes', target:120, progress:0, xp:300, done:false }
+];
+let achievements = [
+  { id:'a1', title:'First Gloss 💄',     desc:'Collect your first cosmetic.',       done:false, xp:100 },
+  { id:'a2', title:'Beauty Icon 👑',     desc:'Reach #1 on the leaderboard.',       done:false, xp:500 },
+  { id:'a3', title:'Fashion Slayer ⚔️',  desc:'Absorb 5 players in one match.',     done:false, xp:400 },
+  { id:'a4', title:'Unstoppable ✨',     desc:'Get a 5x absorption streak.',        done:false, xp:300 },
+  { id:'a5', title:'Luxury Collector 💎',desc:'Claim a Daily Reward.',              done:false, xp:150 },
+  { id:'a6', title:'Survivalist ⏳',     desc:'Survive 3 minutes in a single run.', done:false, xp:300 }
+];
+let claimedDays = 0, lastClaimTime = 0;
+
+function loadProgression() {
+  try { level = parseInt(localStorage.getItem('gc_lvl') || '1'); if (isNaN(level)||level<1) level=1; } catch(e) { level=1; }
+  try { xp = parseInt(localStorage.getItem('gc_xp') || '0'); if (isNaN(xp)||xp<0) xp=0; } catch(e) { xp=0; }
+  try { activeSkin = localStorage.getItem('gc_skin') || 'default'; if (!SKINS.some(s=>s.id===activeSkin)) activeSkin='default'; } catch(e) { activeSkin='default'; }
+  try { claimedDays = parseInt(localStorage.getItem('gc_claimed') || '0'); if (isNaN(claimedDays)) claimedDays=0; } catch(e) { claimedDays=0; }
+  try { lastClaimTime = parseInt(localStorage.getItem('gc_claim_time') || '0'); if (isNaN(lastClaimTime)) lastClaimTime=0; } catch(e) { lastClaimTime=0; }
+  try {
+    const savedAch = localStorage.getItem('gc_ach');
+    if (savedAch) { const list = JSON.parse(savedAch); if (Array.isArray(list)) achievements.forEach(a => { const m=list.find(x=>x.id===a.id); if(m) a.done=!!m.done; }); }
+  } catch(e) {}
+  const today = new Date().toDateString();
+  try {
+    const savedM = localStorage.getItem('gc_missions');
+    const savedDay = localStorage.getItem('gc_missions_day');
+    if (savedM && savedDay === today) {
+      const list = JSON.parse(savedM);
+      if (Array.isArray(list)) missions.forEach(m => { const match=list.find(x=>x.id===m.id); if(match){m.progress=parseInt(match.progress)||0;m.done=!!match.done;} });
+    } else {
+      missions.forEach(m => { m.progress=0; m.done=false; });
+      saveMissions();
+    }
+  } catch(e) { missions.forEach(m => { m.progress=0; m.done=false; }); }
+  try { document.getElementById('name-input').value = localStorage.getItem('gc_name') || ''; } catch(e) {}
+  updateProgressionUI();
+}
+
+function saveProgression() {
+  localStorage.setItem('gc_lvl', level);
+  localStorage.setItem('gc_xp', xp);
+  localStorage.setItem('gc_skin', activeSkin);
+  localStorage.setItem('gc_claimed', claimedDays);
+  localStorage.setItem('gc_claim_time', lastClaimTime);
+  localStorage.setItem('gc_ach', JSON.stringify(achievements));
+}
+
+function saveMissions() {
+  localStorage.setItem('gc_missions', JSON.stringify(missions));
+  localStorage.setItem('gc_missions_day', new Date().toDateString());
+}
+
+function getNextLevelXP(lvl) { return lvl * 800; }
+
+function addXP(amt) {
+  if (!amt || amt <= 0) return;
+  xp += amt;
+  let leveled = false;
+  let next = getNextLevelXP(level);
+  while (xp >= next) { xp -= next; level++; next = getNextLevelXP(level); leveled = true; }
+  saveProgression();
+  updateProgressionUI();
+  if (leveled) {
+    sfxLevelUp();
+    showAnnouncement(`🌟 LEVEL UP! BEAUTY LEVEL ${level}! 🌟`);
+    showToast(`Level ${level} unlocked! New skins available!`);
+    renderSkins();
+  }
+}
+
+function unlockAchievement(id) {
+  const ach = achievements.find(a => a.id === id);
+  if (ach && !ach.done) {
+    ach.done = true;
+    saveProgression();
+    addXP(ach.xp);
+    showToast(`🏆 Milestone Unlocked: ${ach.title}`);
+    sfxLevelUp();
+    renderAchievements();
+  }
+}
+
+function updateMissionProgress(id, val) {
+  const m = missions.find(x => x.id === id);
+  if (!m || m.done) return;
+  m.progress = Math.max(m.progress, val);
+  if (m.progress >= m.target) {
+    m.done = true;
+    addXP(m.xp);
+    showToast(`✅ Mission Complete: ${m.text} (+${m.xp} XP)`);
+  }
+  saveMissions();
+}
+
+function updateProgressionUI() {
+  const next = getNextLevelXP(level);
+  const pct = Math.min(100, (xp / next) * 100);
+  const el = document.getElementById('lobby-lvl-text');
+  if (el) el.textContent = `Beauty Level ${level} (${xp}/${next} XP)`;
+  const fill = document.getElementById('lobby-xp-fill');
+  if (fill) fill.style.width = `${pct}%`;
+}
+
+// ═══════════════════════════════════════════════════
+//  CANVAS & RENDER
+// ═══════════════════════════════════════════════════
+const canvas   = document.getElementById('game-canvas');
+const ctx      = canvas.getContext('2d');
+const mmCanvas = document.getElementById('minimap-canvas');
+const mmCtx    = mmCanvas.getContext('2d');
+const wrap     = document.getElementById('game-wrap');
+
+let W, H, RAF;
+let gameRunning = false, isDead = false, isPaused = false;
+let spectating = false, spectateTargetId = null;
+let player, items = [], particles = [];
+let score = 0, boostCD = 0, boostActive = false, boostTimer = 0;
+let camX = WORLD/2, camY = WORLD/2, camZoom = 1, frame = 0;
+let currentZone = ZONES[0], prevZoneKey = 'vanity';
+let remotePlayers = new Map();
+let socket, myId, myName;
+let mx = 0, my = 0;
+let shakeAmt = 0;
+let activeEvent = null;
+let comboChain = [], comboMultiplier = 1, comboTimer = 0;
+let nearMissActive = false, nearMissStartTime = 0;
+let killsThisMatch = 0, maxStreakThisMatch = 0, streakCount = 0;
+let matchStartTime = 0, survivalTimeThisMatch = 0;
+let cosmetsCollected = 0;
+let lobbyRafId = null;
+
+// Throttled HUD DOM change trackers (prevents redundant string/HTML assignments)
+let prevScore = -1, prevSizeText = '', prevTierIdx = -1;
+
+// Global DOM Cache Container
+let EL = {};
+function initDOMRefs() {
+  EL = {
+    score: document.getElementById('ui-score'),
+    size: document.getElementById('ui-size'),
+    players: document.getElementById('ui-players'),
+    tierBadge: document.getElementById('tier-badge'),
+    zoneTag: document.getElementById('zone-tag'),
+    eventHud: document.getElementById('event-hud'),
+    alertAnnouncer: document.getElementById('alert-announcer'),
+    zoneFlash: document.getElementById('zone-flash'),
+    killFeed: document.getElementById('kill-feed'),
+    pauseOverlay: document.getElementById('pause-overlay'),
+    deathOverlay: document.getElementById('death-overlay'),
+    shareCardOverlay: document.getElementById('share-card-overlay'),
+    spectateHud: document.getElementById('spectate-hud'),
+    lobbyScreen: document.getElementById('lobby-screen'),
+    lobbyLvlText: document.getElementById('lobby-lvl-text'),
+    lobbyXpFill: document.getElementById('lobby-xp-fill'),
+    skinsContainer: document.getElementById('skins-container'),
+    missionsContainer: document.getElementById('missions-container'),
+    achievementsContainer: document.getElementById('achievements-container'),
+    rewardsContainer: document.getElementById('rewards-container'),
+    claimBtn: document.getElementById('claim-btn'),
+    nameInput: document.getElementById('name-input'),
+    pauseBtn: document.getElementById('pause-btn'),
+    exitBtn: document.getElementById('exit-btn'),
+    boostBtn: document.getElementById('boost-btn'),
+    lbStrip: document.getElementById('lb-strip'),
+    connDot: document.getElementById('conn-dot'),
+    connText: document.getElementById('conn-text'),
+    // share card fields
+    shareName: document.getElementById('share-name'),
+    shareLevel: document.getElementById('share-level'),
+    shareScore: document.getElementById('share-score'),
+    shareKills: document.getElementById('share-kills'),
+    shareTime: document.getElementById('share-time'),
+    shareStreak: document.getElementById('share-streak'),
+    shareAvatarSkin: document.getElementById('share-avatar-skin'),
+    // death overlay fields
+    deathReason: document.getElementById('death-reason'),
+    deathScore: document.getElementById('death-score'),
+    deathKills: document.getElementById('death-kills'),
+    deathTime: document.getElementById('death-time'),
+    deathStreak: document.getElementById('death-streak'),
+    deathXpGain: document.getElementById('death-xp-gain'),
+    specInfoText: document.getElementById('spec-info-text'),
+    btnSoundToggle: document.getElementById('btn-sound-toggle')
+  };
+}
+
+// Cursor ring GPU accelerated (no left/top properties)
+const curRing = document.getElementById('cur-ring');
+let rawCX = window.innerWidth/2, rawCY = window.innerHeight/2;
+let ringX = window.innerWidth/2, ringY = window.innerHeight/2;
+
+document.addEventListener('mousemove', e => {
+  rawCX = e.clientX; rawCY = e.clientY;
+  const r = canvas.getBoundingClientRect();
+  mx = e.clientX - r.left;
+  my = e.clientY - r.top;
+}, { passive: true });
+
+function tickCursorRing() {
+  ringX += (rawCX - ringX) * 0.18;
+  ringY += (rawCY - ringY) * 0.18;
+  if (curRing) {
+    curRing.style.transform = `translate3d(${ringX - 18}px, ${ringY - 18}px, 0)`;
+  }
+  requestAnimationFrame(tickCursorRing);
+}
+tickCursorRing();
+
+function resize() {
+  W = canvas.width  = wrap.clientWidth;
+  H = canvas.height = wrap.clientHeight;
+  if (!gameRunning) { mx = W/2; my = H/2; }
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ═══════════════════════════════════════════════════
+//  SOUND ENGINE
+// ═══════════════════════════════════════════════════
+let audioCtx = null, sfxEnabled = true;
+function getAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) { audioCtx = null; }
+  }
+  return audioCtx;
+}
+function playTone(freq, dur, type='sine', vol=0.08, detune=0) {
+  if (!sfxEnabled) return;
+  try {
+    const ac = getAudio(); if (!ac) return;
+    const osc = ac.createOscillator(), g = ac.createGain();
+    osc.connect(g); g.connect(ac.destination);
+    osc.frequency.value = freq; osc.detune.value = detune; osc.type = type;
+    g.gain.setValueAtTime(vol, ac.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + dur);
+    osc.start(ac.currentTime); osc.stop(ac.currentTime + dur + 0.02);
+  } catch(e) {}
+}
+function sfxAbsorb(tier) { playTone(480 + tier * 120, 0.07, 'sine', 0.1); }
+function sfxBoost()  { playTone(440,0.04,'sawtooth',0.05); playTone(660,0.07,'triangle',0.07,-5); }
+function sfxKill()   { [200,350,600,950].forEach((f,i) => setTimeout(()=>playTone(f,0.12,'sawtooth',0.09),i*45)); }
+function sfxZone()   { playTone(480,0.1,'sine',0.05); setTimeout(()=>playTone(720,0.1,'sine',0.04),80); }
+function sfxCombo()  { [600,800,1000,1200].forEach((f,i) => setTimeout(()=>playTone(f,0.14,'sine',0.07),i*50)); }
+function sfxCloseCall() { playTone(900,0.08,'sine',0.06); setTimeout(()=>playTone(1300,0.08,'sine',0.06),40); }
+function sfxLevelUp() { [400,500,600,800,1000].forEach((f,i) => setTimeout(()=>playTone(f,0.22,'sine',0.1),i*65)); }
+
+// ═══════════════════════════════════════════════════
+//  OFFLINE ITEM SPAWNER
+// ═══════════════════════════════════════════════════
+function spawnItem() {
+  const c = COSMETICS[Math.floor(Math.random() * COSMETICS.length)];
+  return {
+    id: Math.random().toString(36).substring(2, 11),
+    x: Math.random() * WORLD, y: Math.random() * WORLD,
+    ...c,
+    angle: Math.random() * Math.PI * 2,
+    spin:  (Math.random() - 0.5) * 0.04,
+    vx: 0, vy: 0, pulling: false, absorbed: false,
+    bobOff: Math.random() * Math.PI * 2
+  };
+}
+
+function spawnItemZoned(x, y) {
+  const zoneIdx = (y < WORLD/2 ? 0 : 2) + (x < WORLD/2 ? 0 : 1);
+  let tier;
+  if (x >= 1150 && x <= 1650 && y >= 1150 && y <= 1650) { tier = Math.random() < 0.4 ? 5 : 4; }
+  else if (zoneIdx === 0) tier = 1;
+  else if (zoneIdx === 1) tier = 2;
+  else if (zoneIdx === 2) tier = Math.random() < 0.7 ? 3 : 4;
+  else tier = Math.random() < 0.6 ? 4 : 5;
+  const pool = COSMETICS.filter(c => c.tier === tier);
+  const c = pool[Math.floor(Math.random() * pool.length)] || COSMETICS[0];
+  return { id: Math.random().toString(36).substring(2,11), x, y, ...c, angle: Math.random()*Math.PI*2, spin:(Math.random()-0.5)*0.04, vx:0, vy:0, pulling:false, absorbed:false, bobOff:Math.random()*Math.PI*2 };
+}
+
+// ═══════════════════════════════════════════════════
+//  MULTIPLAYER SOCKETS
+// ═══════════════════════════════════════════════════
+function setConn(on) {
+  if (EL.connDot) { EL.connDot.className = 'conn-dot' + (on ? '' : ' off'); }
+  if (EL.connText)  EL.connText.textContent = on ? 'Online' : 'Offline';
+}
+
+function setupSocket() {
+  if (typeof io === 'undefined') { setConn(false); return; }
+  try {
+    socket = io(SERVER_URL, {
+      reconnection: true, reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000, reconnectionAttempts: Infinity,
+      transports: ['websocket', 'polling'], timeout: 6000
+    });
+
+    socket.on('connect', () => {
+      myId = socket.id; setConn(true);
+      if (gameRunning && !spectating && player) {
+        socket.emit('player:join', { name: myName, x: player.x, y: player.y, radius: player.radius, color: player.color, skin: activeSkin });
+      }
+    });
+
+    socket.on('disconnect', () => setConn(false));
+
+    socket.on('game:init', data => {
+      if (!gameRunning) return;
+      myId = data.playerId;
+      // Merge server items with local items
+      const serverIds = new Set((data.items || []).map(i => i.id));
+      items = items.filter(it => !serverIds.has(it.id));
+      (data.items || []).forEach(it => {
+        items.push({ ...it, angle: Math.random()*Math.PI*2, spin:(Math.random()-0.5)*0.04, vx:0, vy:0, pulling:false, absorbed:false, bobOff:Math.random()*Math.PI*2 });
+      });
+      remotePlayers.clear();
+      (data.players || []).forEach(p => { if (p.id !== myId) remotePlayers.set(p.id, { ...p, targetX: p.x, targetY: p.y }); });
+      if (data.activeEvent) handleEventStart(data.activeEvent);
+    });
+
+    socket.on('game:state', data => {
+      if (!data || !gameRunning) return;
+      (data.players || []).forEach(p => {
+        if (p.id === myId) return;
+        const ex = remotePlayers.get(p.id);
+        if (ex) { ex.targetX=p.x; ex.targetY=p.y; ex.radius=p.radius; ex.score=p.score; ex.color=p.color; ex.skin=p.skin; ex.alive=p.alive; ex.protected=p.protected; ex.name=p.name; }
+        else remotePlayers.set(p.id, { ...p, targetX:p.x, targetY:p.y, x:p.x, y:p.y });
+      });
+      for (let id of remotePlayers.keys()) { if (!(data.players || []).some(p => p.id === id)) remotePlayers.delete(id); }
+      if (EL.players) EL.players.textContent = data.playerCount || (remotePlayers.size + 1);
+      renderLB(data.leaderboard || []);
+    });
+
+    socket.on('item:absorbed', data => {
+      const idx = items.findIndex(it => it.id === data.itemId);
+      if (idx !== -1) { const it = items[idx]; if (data.playerId !== myId) spawnParticles(it.x, it.y, it.c, 6, 1.5); items.splice(idx, 1); }
+      if (data.newItem) items.push({ ...data.newItem, angle:Math.random()*Math.PI*2, spin:(Math.random()-0.5)*0.04, vx:0, vy:0, pulling:false, absorbed:false, bobOff:Math.random()*Math.PI*2 });
+    });
+
+    socket.on('item:removed', data => { const idx = items.findIndex(it => it.id === data.itemId); if (idx !== -1) items.splice(idx, 1); });
+
+    socket.on('player:killed', data => {
+      if (data.droppedItems) data.droppedItems.forEach(it => { items.push({ ...it, angle:Math.random()*Math.PI*2, spin:(Math.random()-0.5)*0.04, vx:0, vy:0, pulling:false, absorbed:false, bobOff:Math.random()*Math.PI*2 }); });
+      if (data.victimId === myId) {
+        die(data.killerName || 'Someone', data.killerSkin, data.killerRadius);
+      } else {
+        addKillFeed(`${data.killerName || '?'} 💥 ${data.victimName || '?'}`);
+      }
+    });
+
+    socket.on('player:left', data => remotePlayers.delete(data.playerId));
+    socket.on('event:start', data => handleEventStart(data));
+    socket.on('event:end', () => handleEventEnd());
+  } catch(e) { console.warn('Socket setup failed:', e); setConn(false); }
+}
+
+// ═══════════════════════════════════════════════════
+//  KILL FEED (was missing!)
+// ═══════════════════════════════════════════════════
+function addKillFeed(txt) {
+  const feed = EL.killFeed;
+  if (!feed) return;
+  const el = document.createElement('div');
+  el.className = 'kf-item';
+  el.textContent = txt;
+  feed.prepend(el);
+  setTimeout(() => el.remove(), 4000);
+  while (feed.children.length > 5) feed.lastChild.remove();
+}
+
+// ═══════════════════════════════════════════════════
+//  LEADERBOARD RENDERER (was missing!)
+// ═══════════════════════════════════════════════════
+function renderLB(lb) {
+  const strip = EL.lbStrip;
+  if (!strip || !lb || !lb.length) return;
+  strip.innerHTML = lb.slice(0, 5).map(p =>
+    `<div class="lb-pill"><span class="lb-rank">#${p.rank}</span>${(p.name || '').substring(0,9)}<span class="lb-score">${p.score}</span></div>`
+  ).join('');
+  // Achievement: check if local player is #1
+  if (lb[0] && lb[0].id === myId && !achievements.find(a=>a.id==='a2')?.done) {
+    unlockAchievement('a2');
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  GAME FLOW
+// ═══════════════════════════════════════════════════
+function startMatch() {
+  try { getAudio(); } catch(e) {}
+
+  myName = (EL.nameInput.value || '').trim() || `Glam${Math.floor(Math.random()*999)}`;
+  localStorage.setItem('gc_name', myName);
+
+  // Hide lobby & overlays via cache
+  if (EL.lobbyScreen) EL.lobbyScreen.classList.add('hidden');
+  if (EL.deathOverlay) EL.deathOverlay.style.display = 'none';
+  if (EL.pauseOverlay) EL.pauseOverlay.style.display = 'none';
+  if (EL.spectateHud) EL.spectateHud.style.display = 'none';
+  if (EL.shareCardOverlay) EL.shareCardOverlay.style.display = 'none';
+
+  // Reset state
+  score = 0; boostCD = 0; boostActive = false; boostTimer = 0;
+  particles = []; frame = 0; isDead = false; isPaused = false;
+  gameRunning = true; spectating = false;
+  killsThisMatch = 0; streakCount = 0; maxStreakThisMatch = 0;
+  cosmetsCollected = 0;
+  matchStartTime = Date.now();
+  comboChain = []; comboMultiplier = 1; comboTimer = 0;
+  nearMissActive = false; shakeAmt = 0;
+  activeEvent = null;
+  
+  // Reset throttled HUD state trackers to trigger fresh writes
+  prevScore = -1; prevSizeText = ''; prevTierIdx = -1;
+
+  if (EL.eventHud) EL.eventHud.style.display = 'none';
+  remotePlayers.clear();
+
+  const skinData = SKINS.find(s => s.id === activeSkin) || SKINS[0];
+  player = {
+    x: WORLD/2 + (Math.random()-0.5)*800,
+    y: WORLD/2 + (Math.random()-0.5)*800,
+    radius: BASE_RADIUS,
+    visualRadius: BASE_RADIUS,
+    score: 0, vx: 0, vy: 0,
+    speed: 3.2,
+    protected: true,
+    color: skinData.c
+  };
+
+  // Spawn items with zone distribution (reduced to 90 for performance)
+  items = [];
+  for (let i = 0; i < 90; i++) {
+    const x = Math.random() * WORLD;
+    const y = Math.random() * WORLD;
+    items.push(spawnItemZoned(x, y));
+  }
+
+  camX = player.x; camY = player.y; camZoom = 1;
+  currentZone = getZone(player.x, player.y);
+  prevZoneKey = currentZone.key;
+
+  // Cancel lobby animation
+  if (lobbyRafId) { cancelAnimationFrame(lobbyRafId); lobbyRafId = null; }
+
+  // Setup socket
+  if (!socket) { setupSocket(); }
+  else if (socket.connected) {
+    socket.emit('player:join', { name: myName, x: player.x, y: player.y, radius: player.radius, color: player.color, skin: activeSkin });
+  }
+
+  // Start game loop
+  if (RAF) cancelAnimationFrame(RAF);
+  RAF = requestAnimationFrame(gameLoop);
+
+  showToast('Match started! ✨ Spawn shield active for 5 seconds.');
+  unlockAchievement('a1');
+}
+
+function die(killerName, killerSkin, killerRadius) {
+  if (isDead) return;
+  isDead = true;
+  sfxKill();
+  survivalTimeThisMatch = Math.round((Date.now() - matchStartTime) / 1000);
+
+  if (survivalTimeThisMatch >= 180) unlockAchievement('a6');
+  if (killsThisMatch >= 5) unlockAchievement('a3');
+  if (maxStreakThisMatch >= 5) unlockAchievement('a4');
+
+  updateMissionProgress('m2', killsThisMatch);
+  updateMissionProgress('m3', survivalTimeThisMatch);
+  updateMissionProgress('m1', cosmetsCollected);
+
+  const scoreXp  = Math.floor(score * 0.12);
+  const killXp   = killsThisMatch * 120;
+  const survXp   = Math.floor(survivalTimeThisMatch * 1.5);
+  const totalXp  = scoreXp + killXp + survXp;
+  addXP(totalXp);
+
+  if (EL.deathReason) EL.deathReason.textContent = `You were absorbed by "${killerName || 'the arena'}"`;
+  if (EL.deathScore) EL.deathScore.textContent = score.toLocaleString();
+  if (EL.deathKills) EL.deathKills.textContent = killsThisMatch;
+  const m = Math.floor(survivalTimeThisMatch/60), s2 = survivalTimeThisMatch%60;
+  if (EL.deathTime) EL.deathTime.textContent = `${m}:${s2.toString().padStart(2,'0')}`;
+  if (EL.deathStreak) EL.deathStreak.textContent = maxStreakThisMatch;
+  if (EL.deathXpGain) EL.deathXpGain.textContent = `+${totalXp} XP Earned!`;
+  if (EL.deathOverlay) EL.deathOverlay.style.display = 'flex';
+}
+
+function respawnMatch() {
+  if (EL.deathOverlay) EL.deathOverlay.style.display = 'none';
+  if (EL.spectateHud) EL.spectateHud.style.display = 'none';
+  startMatch();
+}
+
+function enterSpectateMode() {
+  if (EL.deathOverlay) EL.deathOverlay.style.display = 'none';
+  if (EL.spectateHud) EL.spectateHud.style.display = 'flex';
+  spectating = true;
+  cycleSpectatorTarget();
+}
+
+function cycleSpectatorTarget() {
+  const keys = [...remotePlayers.keys()].filter(id => remotePlayers.get(id)?.alive);
+  if (keys.length === 0) { if (EL.specInfoText) EL.specInfoText.textContent = 'No live players. Waiting…'; spectateTargetId = null; return; }
+  const ci = keys.indexOf(spectateTargetId);
+  spectateTargetId = keys[(ci + 1) % keys.length];
+  const t = remotePlayers.get(spectateTargetId);
+  if (EL.specInfoText) EL.specInfoText.textContent = t ? `Spectating: ${t.name} (${t.score})` : 'Waiting…';
+}
+
+function exitMatch() {
+  gameRunning = false; spectating = false; isPaused = false;
+  isDead = false;
+  if (RAF) { cancelAnimationFrame(RAF); RAF = null; }
+  if (EL.pauseOverlay) EL.pauseOverlay.style.display = 'none';
+  if (EL.deathOverlay) EL.deathOverlay.style.display = 'none';
+  if (EL.spectateHud) EL.spectateHud.style.display = 'none';
+  if (EL.shareCardOverlay) EL.shareCardOverlay.style.display = 'none';
+  if (EL.lobbyScreen) EL.lobbyScreen.classList.remove('hidden');
+  if (EL.eventHud) EL.eventHud.style.display = 'none';
+  remotePlayers.clear();
+  if (socket?.connected) socket.emit('player:die');
+  updateProgressionUI();
+  // Restart lobby animation
+  items = [];
+  startLobbyLoop();
+}
+
+// ── BUTTON HANDLERS ──
+document.getElementById('play-btn').addEventListener('click', startMatch);
+
+document.getElementById('pause-btn').addEventListener('click', () => {
+  if (!gameRunning || isDead) return;
+  isPaused = !isPaused;
+  document.getElementById('pause-overlay').style.display = isPaused ? 'flex' : 'none';
+});
+
+document.getElementById('btn-resume').addEventListener('click', () => {
+  isPaused = false;
+  document.getElementById('pause-overlay').style.display = 'none';
+});
+
+document.getElementById('btn-sound-toggle').addEventListener('click', () => {
+  sfxEnabled = !sfxEnabled;
+  document.getElementById('btn-sound-toggle').textContent = `${sfxEnabled ? '🔊' : '🔇'} SFX: ${sfxEnabled ? 'On' : 'Off'}`;
+});
+
+document.getElementById('btn-exit').addEventListener('click', exitMatch);
+document.getElementById('btn-death-exit').addEventListener('click', exitMatch);
+document.getElementById('btn-spec-exit').addEventListener('click', exitMatch);
+document.getElementById('btn-respawn').addEventListener('click', respawnMatch);
+document.getElementById('btn-spec-respawn').addEventListener('click', respawnMatch);
+document.getElementById('btn-spectate').addEventListener('click', enterSpectateMode);
+document.getElementById('btn-spec-cycle').addEventListener('click', cycleSpectatorTarget);
+document.getElementById('btn-share').addEventListener('click', showShareCard);
+document.getElementById('exit-btn').addEventListener('click', exitMatch);
+
+document.addEventListener('keydown', e => {
+  if ((e.key === 'Escape' || e.key.toLowerCase() === 'p') && gameRunning && !isDead) {
+    isPaused = !isPaused;
+    document.getElementById('pause-overlay').style.display = isPaused ? 'flex' : 'none';
+  }
+  if (e.code === 'Space') { e.preventDefault(); triggerBoost(); }
+});
+
+document.getElementById('boost-btn').addEventListener('click', triggerBoost);
+
+function triggerBoost() {
+  if (!gameRunning || isDead || boostCD > 0) return;
+  boostActive = true; boostTimer = 45; boostCD = 240;
+  sfxBoost();
+  document.getElementById('boost-btn').classList.add('cooling');
+  setTimeout(() => document.getElementById('boost-btn').classList.remove('cooling'), 12000);
+}
+
+// ═══════════════════════════════════════════════════
+//  WEATHER EVENTS
+// ═══════════════════════════════════════════════════
+let eventWeatherParticles = [];
+
+function handleEventStart(evt) {
+  if (!evt) return;
+  activeEvent = evt;
+  const hud = document.getElementById('event-hud');
+  hud.style.display = 'flex';
+  if (evt.type === 'makeup_rain') {
+    hud.textContent = '🌧️ Makeup Rain! 2x Value!';
+    showAnnouncement('🌧️ MAKEUP RAIN! COLLECT FOR DOUBLE POINTS! 🌧️');
+    if (evt.items) evt.items.forEach(it => { if (!items.some(e=>e.id===it.id)) items.push({...it,angle:Math.random()*Math.PI*2,spin:(Math.random()-0.5)*0.04,vx:0,vy:0,pulling:false,absorbed:false,bobOff:Math.random()*Math.PI*2}); });
+  } else if (evt.type === 'viral_drop') {
+    hud.textContent = '👑 Golden Lip Gloss Alert!';
+    showAnnouncement('👑 VIRAL GOLDEN LIP GLOSS SPAWNED AT CENTER! 👑');
+    if (evt.item && !items.some(e=>e.id===evt.item.id)) items.push({...evt.item,angle:Math.random()*Math.PI*2,spin:0.02,vx:0,vy:0,pulling:false,absorbed:false,bobOff:0});
+  } else if (evt.type === 'beauty_sale') {
+    const zone = ZONES[evt.zoneIndex]; const zname = zone ? zone.name : '?';
+    hud.textContent = `🛍️ 2× Points in ${zname}!`;
+    showAnnouncement(`🛍️ BEAUTY SALE IN ${zname.toUpperCase()}! RUSH IN! 🛍️`);
+  }
+}
+
+function handleEventEnd() {
+  activeEvent = null;
+  document.getElementById('event-hud').style.display = 'none';
+  eventWeatherParticles = [];
+}
+
+function updateWeather() {
+  if (!activeEvent) { eventWeatherParticles = []; return; }
+  if (frame % 3 === 0) {
+    if (activeEvent.type === 'makeup_rain') eventWeatherParticles.push({ x:Math.random()*W, y:-20, vx:(Math.random()-0.6)*1.5, vy:4+Math.random()*3, r:3+Math.random()*4, c:'#ff8fab', type:'petal' });
+    else if (activeEvent.type === 'viral_drop') eventWeatherParticles.push({ x:Math.random()*W, y:-20, vx:(Math.random()-0.5), vy:2+Math.random()*2, r:2+Math.random()*3, c:'#ffd166', type:'sparkle' });
+  }
+  for (let p of eventWeatherParticles) { p.x+=p.vx; p.y+=p.vy; }
+  eventWeatherParticles = eventWeatherParticles.filter(p => p.y < H+20);
+}
+
+function drawWeather() {
+  if (!activeEvent || !eventWeatherParticles.length) return;
+  ctx.save();
+  for (let p of eventWeatherParticles) {
+    ctx.fillStyle = p.c + '88';
+    ctx.beginPath();
+    if (p.type === 'petal') ctx.ellipse(p.x, p.y, p.r*1.4, p.r*0.9, Math.PI/4, 0, Math.PI*2);
+    else ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════
+//  COMBOS & NEAR-MISSES
+// ═══════════════════════════════════════════════════
+function addComboItem(emoji) {
+  const now = Date.now();
+  comboChain.push({ e: emoji, t: now });
+  comboChain = comboChain.filter(c => now - c.t < 5000);
+  const uniques = [...new Set(comboChain.map(c => c.e))];
+  if (uniques.length >= 3) {
+    comboMultiplier = 2; comboTimer = now + 6000; comboChain = [];
+    sfxCombo(); showAnnouncement('💄 COSMETIC COMBO ×2 ACTIVE! 💋');
+  }
+}
+
+function updateNearMiss() {
+  if (isDead || spectating || !player) return;
+  let close = false;
+  for (const [, rp] of remotePlayers) {
+    if (!rp.alive || rp.protected) continue;
+    if (rp.radius > player.radius * 1.08) {
+      const dx = player.x - rp.x, dy = player.y - rp.y;
+      const d = Math.sqrt(dx*dx + dy*dy);
+      if (d < player.radius + rp.radius + 22) { close = true; break; }
+    }
+  }
+  if (close) {
+    if (!nearMissActive) { nearMissActive = true; nearMissStartTime = Date.now(); }
+  } else {
+    if (nearMissActive) {
+      if (Date.now() - nearMissStartTime > 400) { addXP(50); showToast('🛡️ CLOSE CALL! +50 XP'); sfxCloseCall(); shakeAmt = 8; }
+      nearMissActive = false;
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  PLAYER MOVEMENT
+// ═══════════════════════════════════════════════════
+function updatePlayerMovement() {
+  const sizeRatio = player.radius / BASE_RADIUS;
+  let spd = player.speed * Math.max(0.38, 1 - (sizeRatio - 1) / 13);
+  if (boostActive) spd *= 1.55;
+
+  const scx = W/2, scy = H/2;
+  const ddx = (mx - scx) / camZoom, ddy = (my - scy) / camZoom;
+  const dist = Math.sqrt(ddx*ddx + ddy*ddy);
+
+  if (dist > 8) {
+    const maxDist = 200;
+    const throttle = Math.min(1.0, dist / maxDist);
+    const tx = (ddx/dist) * spd * throttle;
+    const ty = (ddy/dist) * spd * throttle;
+    player.vx = lerp(player.vx, tx, 0.17);
+    player.vy = lerp(player.vy, ty, 0.17);
+  } else {
+    player.vx = lerp(player.vx, 0, 0.2);
+    player.vy = lerp(player.vy, 0, 0.2);
+  }
+
+  player.x = clamp(player.x + player.vx, player.radius, WORLD - player.radius);
+  player.y = clamp(player.y + player.vy, player.radius, WORLD - player.radius);
+  player.visualRadius = lerp(player.visualRadius, player.radius, 0.14);
+}
+
+// ═══════════════════════════════════════════════════
+//  GAME UPDATE LOOP
+// ═══════════════════════════════════════════════════
+function update() {
+  frame++;
+  if (isPaused) return;
+
+  // Spectate mode
+  if (spectating) {
+    const t = remotePlayers.get(spectateTargetId);
+    if (t && t.alive) {
+      camX = lerp(camX, t.targetX || t.x, 0.1);
+      camY = lerp(camY, t.targetY || t.y, 0.1);
+      camZoom = lerp(camZoom, Math.max(0.3, 1-(t.radius-BASE_RADIUS)/320), 0.05);
+    } else { cycleSpectatorTarget(); }
+    updateWeather();
+    return;
+  }
+
+  if (isDead) return;
+
+  // Lift spawn protection after 100 frames (~5 sec)
+  if (frame > 100 && player.protected) player.protected = false;
+
+  // Zone check
+  currentZone = getZone(player.x, player.y);
+  if (currentZone.key !== prevZoneKey) {
+    sfxZone();
+    flashZone(currentZone);
+    prevZoneKey = currentZone.key;
+    if (EL.zoneTag) EL.zoneTag.textContent = currentZone.name;
+  }
+
+  // Tier badge
+  const sz = player.radius / BASE_RADIUS;
+  let curTierIdx = 0;
+  for (let i = TIER_INFO.length-1; i >= 0; i--) { if (sz >= TIER_INFO[i].minSize) { curTierIdx = i; break; } }
+  if (curTierIdx !== prevTierIdx) {
+    prevTierIdx = curTierIdx;
+    const curT = TIER_INFO[curTierIdx];
+    if (EL.tierBadge) {
+      EL.tierBadge.textContent = curT.label;
+      EL.tierBadge.style.color = curT.color;
+      EL.tierBadge.style.borderColor = curT.border;
+      EL.tierBadge.style.background = curT.color+'14';
+    }
+  }
+
+  updatePlayerMovement();
+
+  // Send position to server
+  if (socket?.connected && frame % 2 === 0) {
+    socket.emit('player:move', { x: player.x, y: player.y, vx: player.vx, vy: player.vy, radius: player.radius, score });
+  }
+
+  if (boostTimer > 0 && --boostTimer === 0) boostActive = false;
+  if (boostCD > 0) boostCD--;
+  if (comboTimer > 0 && Date.now() > comboTimer) comboMultiplier = 1;
+
+  // Item collision & absorption
+  const pullRange = player.radius * 3.8;
+  for (let it of items) {
+    if (it.absorbed) continue;
+    it.angle += it.spin;
+    const dx = player.x - it.x, dy = player.y - it.y;
+    const d = Math.sqrt(dx*dx + dy*dy);
+    const edible = player.radius > it.sz * 0.95;
+
+    if (edible && d < pullRange) {
+      const force = (1 - d/pullRange) * 0.3 * (boostActive ? 1.7 : 1);
+      it.vx += dx/d*force; it.vy += dy/d*force; it.pulling = true;
+    } else { it.pulling = false; }
+
+    it.x += it.vx; it.y += it.vy;
+    it.vx *= 0.91; it.vy *= 0.91;
+
+    if (edible && d < player.radius + it.sz * 0.5) {
+      it.absorbed = true;
+      const gain = it.s * comboMultiplier * (activeEvent?.type === 'beauty_sale' && getZone(it.x,it.y).key === ZONES[activeEvent.zoneIndex]?.key ? 2 : 1);
+      score += gain; player.score = score;
+      player.radius = Math.min(MAX_RADIUS, player.radius + it.sz * 0.082);
+      cosmetsCollected++;
+      sfxAbsorb(it.tier);
+      // Shake intensity: cap at 6, dampen as player grows so large holes don't shake
+      if (it.tier >= 3) shakeAmt = Math.min(6, it.tier * 1.2) * Math.min(1, BASE_RADIUS / player.radius);
+      spawnParticles(it.x, it.y, it.c, 8 + it.tier*2, 1.8 + it.tier*0.4);
+      addComboItem(it.e);
+      socket?.emit('player:absorb', { itemId: it.id, score, radius: player.radius });
+      // Refill items offline
+      if (!socket?.connected && items.filter(i=>!i.absorbed).length < 60) {
+        items.push(spawnItemZoned(Math.random()*WORLD, Math.random()*WORLD));
+      }
+    }
+  }
+  items = items.filter(it => !it.absorbed);
+
+  // PvP collision
+  for (const [id, rp] of remotePlayers) {
+    if (!rp.alive || rp.protected) continue;
+    const dx = player.x - rp.x, dy = player.y - rp.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    if (dist < player.radius + rp.radius) {
+      if (player.radius > rp.radius * 1.08) {
+        socket?.emit('player:kill', { victimId: id });
+        rp.alive = false; // Mark dead locally so they disappear and explode instantly!
+        killsThisMatch++; streakCount++; maxStreakThisMatch = Math.max(maxStreakThisMatch, streakCount);
+        if (streakCount === 3) showAnnouncement('🔥 HOT TREND! 3 STREAK! 🔥');
+        if (streakCount === 5) showAnnouncement('✨ VIRAL CREATOR! 5 STREAK! ✨');
+        if (streakCount === 10) showAnnouncement('👑 BEAUTY ICON! 10 STREAK! 👑');
+        spawnParticles(rp.x, rp.y, rp.color || '#ff6eb4', 35, 4.5);
+        shakeAmt = Math.min(8, 16 * Math.min(1, BASE_RADIUS / player.radius));
+      } else if (rp.radius > player.radius * 1.08 && !player.protected) {
+        // Instant client-side death when touched by a larger bot/player
+        die(rp.name || 'Someone', rp.skin || 'default', rp.radius);
+        socket?.emit('player:die');
+      }
+    }
+  }
+
+  updateNearMiss();
+  shakeAmt *= 0.78; // Faster decay so shake clears quickly
+
+  for (let p of particles) { p.x+=p.vx; p.y+=p.vy; p.vx*=0.92; p.vy*=0.92; p.life--; }
+  particles = particles.filter(p => p.life > 0);
+
+  camZoom = lerp(camZoom, Math.max(0.3, 1-(player.radius-BASE_RADIUS)/320), 0.06);
+  camX = lerp(camX, player.x, 0.1);
+  camY = lerp(camY, player.y, 0.1);
+
+  if (score !== prevScore) {
+    prevScore = score;
+    if (EL.score) EL.score.textContent = score.toLocaleString();
+  }
+  const sizeText = (player.radius / BASE_RADIUS).toFixed(1) + 'x';
+  if (sizeText !== prevSizeText) {
+    prevSizeText = sizeText;
+    if (EL.size) EL.size.textContent = sizeText;
+  }
+
+  updateWeather();
+}
+
+// ═══════════════════════════════════════════════════
+//  RENDER
+// ═══════════════════════════════════════════════════
+function w2s(wx, wy) { return [(wx-camX)*camZoom+W/2, (wy-camY)*camZoom+H/2]; }
+
+function spawnParticles(wx, wy, color, count=10, speed=2.5) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random()*Math.PI*2, sp = speed*(0.6+Math.random()*0.9);
+    particles.push({ x:wx, y:wy, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:25+Math.random()*12, maxLife:37, color, r:2+Math.random()*3.5 });
+  }
+  if (particles.length > 100) {
+    particles.splice(0, particles.length - 100);
+  }
+}
+
+function render() {
+  ctx.save();
+  if (shakeAmt > 0.5) { ctx.translate((Math.random()-0.5)*shakeAmt, (Math.random()-0.5)*shakeAmt); }
+
+  const bg = (gameRunning && !spectating && currentZone) ? currentZone.bg : '#06010b';
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Grid
+  const gStep = 95 * camZoom;
+  const gOx = ((-camX*camZoom+W/2) % gStep + gStep) % gStep;
+  const gOy = ((-camY*camZoom+H/2) % gStep + gStep) % gStep;
+  const gridColor = (gameRunning && !spectating && currentZone) ? currentZone.grid : 'rgba(255,110,180,0.04)';
+  ctx.strokeStyle = gridColor; ctx.lineWidth = 1;
+  for (let x=gOx; x<W; x+=gStep) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y=gOy; y<H; y+=gStep) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  // World border dashed lines (zone dividers)
+  const [zmx, zmy] = w2s(WORLD/2, WORLD/2);
+  ctx.strokeStyle='rgba(255,255,255,0.06)'; ctx.lineWidth=2; ctx.setLineDash([7,7]);
+  ctx.beginPath(); ctx.moveTo(zmx,0); ctx.lineTo(zmx,H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0,zmy); ctx.lineTo(W,zmy); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Luxury vault
+  const [vx1,vy1] = w2s(1150,1150), [vx2,vy2] = w2s(1650,1650);
+  ctx.strokeStyle='rgba(255,209,102,0.35)'; ctx.lineWidth=2.5;
+  ctx.strokeRect(vx1, vy1, vx2-vx1, vy2-vy1);
+  ctx.fillStyle='rgba(255,209,102,0.015)'; ctx.fillRect(vx1,vy1,vx2-vx1,vy2-vy1);
+  const vaultFontSize = Math.max(8, 10*camZoom);
+  ctx.font = `bold ${vaultFontSize}px Outfit`; ctx.fillStyle='rgba(255,209,102,0.55)';
+  ctx.textAlign='left'; ctx.textBaseline='top';
+  ctx.fillText('💎 LUXURY VAULT', vx1+6, vy1+5);
+
+  // Items
+  for (const it of items) renderItem(it);
+
+  // Particles
+  for (const p of particles) {
+    const [sx,sy] = w2s(p.x, p.y);
+    const ratio = p.life/p.maxLife;
+    ctx.beginPath(); ctx.arc(sx,sy,p.r*ratio,0,Math.PI*2);
+    const alphaHex = Math.floor(ratio*255).toString(16).padStart(2,'0');
+    ctx.fillStyle = (p.color || '#ff6eb4') + alphaHex;
+    ctx.fill();
+  }
+
+  drawWeather();
+
+  // Remote players / bots
+  for (const [, rp] of remotePlayers) {
+    if (!rp.alive) continue;
+    rp.x = lerp(rp.x ?? rp.targetX, rp.targetX ?? rp.x, 0.45);
+    rp.y = lerp(rp.y ?? rp.targetY, rp.targetY ?? rp.y, 0.45);
+    const [sx,sy] = w2s(rp.x, rp.y);
+    if (sx < -250 || sx > W+250 || sy < -250 || sy > H+250) continue;
+    drawVoid(sx, sy, rp.radius*camZoom, rp.color||'#b06bff', rp.skin||'default');
+    drawLabel(sx, sy, rp.radius*camZoom, rp.name||'Bot', rp.color||'#b06bff');
+    if (rp.protected) drawShield(sx, sy, rp.radius*camZoom);
+  }
+
+  // Local player
+  if (!isDead && !spectating && player) {
+    const [px,py] = w2s(player.x, player.y);
+    if (boostActive) {
+      ctx.beginPath(); ctx.arc(px,py,player.visualRadius*camZoom*1.85,0,Math.PI*2);
+      ctx.fillStyle = player.color+'10'; ctx.fill();
+    }
+    drawVoid(px, py, player.visualRadius*camZoom, player.color, activeSkin);
+    drawLabel(px, py, player.visualRadius*camZoom, 'YOU ✨', player.color);
+
+    // Outer glow ring
+    ctx.beginPath(); ctx.arc(px,py,player.visualRadius*camZoom+5,0,Math.PI*2);
+    ctx.strokeStyle = player.color+'44'; ctx.lineWidth=1.5; ctx.stroke();
+
+    if (player.protected) drawShield(px, py, player.visualRadius*camZoom);
+  }
+
+  ctx.restore();
+  drawMinimap();
+}
+
+function drawShield(cx, cy, r) {
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx,cy,r+10,0,Math.PI*2);
+  ctx.strokeStyle='rgba(255,110,180,0.7)'; ctx.lineWidth=2.5; ctx.setLineDash([4,4]); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle='rgba(255,110,180,0.05)'; ctx.fill();
+  ctx.restore();
+}
+
+function renderItem(it) {
+  if (it.absorbed) return;
+  const [sx,sy] = w2s(it.x, it.y);
+  // Viewport cull: margin scaled to item screen size to avoid pop-in
+  const cullM = (it.sz * camZoom * 3) + 60;
+  if (sx < -cullM || sx > W + cullM || sy < -cullM || sy > H + cullM) return;
+
+  const locked = player && (player.radius <= it.sz * 0.95);
+  const bob = Math.sin(frame*0.05+it.bobOff)*3*camZoom;
+  const scl = camZoom * (it.pulling ? 1.18+Math.sin(frame*0.35)*0.1 : 1);
+
+  ctx.save();
+  ctx.translate(sx, sy+bob);
+  if (locked) ctx.globalAlpha = 0.38;
+
+  // Glow aura for high-tier items (Cached radial gradients centered at 0,0)
+  if (it.tier >= 3 && !locked) {
+    const rad = it.sz*scl*2.5;
+    const gg = getCachedGradient(`glow_${it.c}`, 0, rad, [
+      { offset: 0, color: hexToRgba(it.c, 0.28) },
+      { offset: 1, color: 'transparent' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI*2); ctx.fillStyle=gg; ctx.fill();
+  }
+  if (it.tier===5 && !locked) {
+    const pr = it.sz*scl*(1.6+Math.sin(frame*0.09)*0.4);
+    ctx.beginPath(); ctx.arc(0, 0, pr, 0, Math.PI*2);
+    ctx.strokeStyle = hexToRgba(it.c, 0.4); ctx.lineWidth=2; ctx.stroke();
+  }
+
+  ctx.rotate(it.angle);
+  ctx.scale(scl, scl);
+
+  // PRE-RENDERED EMOJI DRAW
+  const emojiCanvas = getEmojiCanvas(it.e);
+  const drawSz = it.sz * 2.6; // Perfect scale mapping
+  ctx.drawImage(emojiCanvas, -drawSz/2, -drawSz/2, drawSz, drawSz);
+
+  if (locked) {
+    ctx.scale(1/scl, 1/scl); ctx.rotate(-it.angle);
+    const lockCanvas = getEmojiCanvas('🔒');
+    const lockSz = Math.max(8, 9*camZoom);
+    ctx.drawImage(lockCanvas, -lockSz/2, -it.sz*0.9 - lockSz/2, lockSz, lockSz);
+  }
+  ctx.restore();
+}
+
+function drawVoid(cx, cy, r, color, skinId) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const t = frame;
+
+  if (skinId === 'strawberry') {
+    const og = getCachedGradient('straw_og', r*0.7, r*1.9, [
+      { offset: 0, color: 'rgba(255,183,178,0.28)' },
+      { offset: 1, color: 'transparent' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*1.9, 0, Math.PI*2); ctx.fillStyle=og; ctx.fill();
+
+    const rg = getCachedGradient('straw_rg', r*0.4, r, [
+      { offset: 0, color: 'transparent' },
+      { offset: 0.6, color: 'rgba(255,143,171,0.8)' },
+      { offset: 1, color: 'rgba(255,248,249,0.93)' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.fillStyle=rg; ctx.fill();
+
+    const ig = getCachedGradient('straw_ig', 0, r*0.72, [
+      { offset: 0, color: '#2b020a' },
+      { offset: 1, color: 'rgba(255,143,171,0.95)' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*0.72, 0, Math.PI*2); ctx.fillStyle=ig; ctx.fill();
+
+  } else if (skinId === 'neon') {
+    const gr = Math.round(r * (2.1 + Math.sin(t * 0.08) * 0.25));
+    const og = getCachedGradient('neon_og', r*0.5, gr, [
+      { offset: 0, color: 'rgba(57,255,20,0.22)' },
+      { offset: 1, color: 'transparent' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, gr, 0, Math.PI*2); ctx.fillStyle=og; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.strokeStyle='#39ff14'; ctx.lineWidth=3; ctx.stroke();
+    ctx.fillStyle='rgba(5,11,1,0.94)'; ctx.fill();
+
+  } else if (skinId === 'rosegold') {
+    const og = getCachedGradient('rose_og', r*0.8, r*2, [
+      { offset: 0, color: 'rgba(232,165,152,0.24)' },
+      { offset: 1, color: 'transparent' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*2, 0, Math.PI*2); ctx.fillStyle=og; ctx.fill();
+
+    const rg = getCachedGradient('rose_rg', r*0.4, r, [
+      { offset: 0, color: 'transparent' },
+      { offset: 0.5, color: 'rgba(255,209,102,0.72)' },
+      { offset: 1, color: 'rgba(232,165,152,0.92)' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.fillStyle=rg; ctx.fill();
+
+    const ig = getCachedGradient('rose_ig', 0, r*0.7, [
+      { offset: 0, color: '#1a0c08' },
+      { offset: 1, color: '#2c150e' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*0.7, 0, Math.PI*2); ctx.fillStyle=ig; ctx.fill();
+
+    for (let i=0; i<4; i++) {
+      const a = t*0.035 + (i*Math.PI/2);
+      ctx.fillStyle='#ffd166'; ctx.beginPath(); ctx.arc(Math.cos(a)*r*1.3, Math.sin(a)*r*1.3, 2.5, 0, Math.PI*2); ctx.fill();
+    }
+
+  } else if (skinId === 'holographic') {
+    const hue = Math.round(((t*1.5)%360)/5)*5; // Round hue to nearest 5 degrees to keep cache size low
+    const og = getCachedGradient(`holo_og_${hue}`, r*0.7, r*2.1, [
+      { offset: 0, color: `hsla(${hue},100%,65%,0.22)` },
+      { offset: 1, color: 'transparent' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*2.1, 0, Math.PI*2); ctx.fillStyle=og; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.strokeStyle=`hsla(${(hue+120)%360},100%,65%,0.9)`; ctx.lineWidth=3.5; ctx.stroke();
+
+    const ig = getCachedGradient(`holo_ig_${hue}`, 0, r*0.7, [
+      { offset: 0, color: '#000' },
+      { offset: 1, color: `hsla(${(hue+240)%360},80%,15%,0.9)` }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*0.7, 0, Math.PI*2); ctx.fillStyle=ig; ctx.fill();
+
+  } else if (skinId === 'galaxy') {
+    const og = getCachedGradient('galaxy_og', r*0.8, r*2.2, [
+      { offset: 0, color: 'rgba(138,43,226,0.15)' },
+      { offset: 1, color: 'transparent' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*2.2, 0, Math.PI*2); ctx.fillStyle=og; ctx.fill();
+
+    const rg = getCachedGradient('galaxy_rg', r*0.4, r, [
+      { offset: 0, color: 'transparent' },
+      { offset: 0.6, color: 'rgba(61,240,255,0.72)' },
+      { offset: 1, color: 'rgba(138,43,226,0.92)' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.fillStyle=rg; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, r*0.72, 0, Math.PI*2); ctx.fillStyle='#05000a'; ctx.fill();
+
+    for (let i=0; i<6; i++) {
+      const a = -t*0.022 + (i*Math.PI/3);
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(Math.cos(a)*r*0.5, Math.sin(a)*r*0.5, 1.5, 0, Math.PI*2); ctx.fill();
+    }
+
+  } else if (skinId === 'diamond') {
+    const og = getCachedGradient('diamond_og', r*0.8, r*2.3, [
+      { offset: 0, color: 'rgba(224,242,254,0.22)' },
+      { offset: 1, color: 'transparent' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*2.3, 0, Math.PI*2); ctx.fillStyle=og; ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+
+    const ig = getCachedGradient('diamond_ig', 0, r*0.75, [
+      { offset: 0, color: '#f8fafc' },
+      { offset: 1, color: '#94a3b8' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*0.75, 0, Math.PI*2); ctx.fillStyle=ig; ctx.fill();
+
+    for (let i=0; i<3; i++) {
+      const a = t*0.025 + (i*Math.PI*2/3);
+      drawDiamondStar(Math.cos(a)*r*1.35, Math.sin(a)*r*1.35, 5);
+    }
+
+  } else {
+    // Classic void
+    const og = getCachedGradient(`classic_og_${color}`, r*0.8, r*2, [
+      { offset: 0, color: hexToRgba(color, 0.18) },
+      { offset: 1, color: 'transparent' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*2, 0, Math.PI*2); ctx.fillStyle=og; ctx.fill();
+
+    const rg = getCachedGradient(`classic_rg_${color}`, r*0.5, r, [
+      { offset: 0, color: 'transparent' },
+      { offset: 0.5, color: hexToRgba(color, 0.32) },
+      { offset: 1, color: hexToRgba(color, 0.88) }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI*2); ctx.fillStyle=rg; ctx.fill();
+
+    const ig = getCachedGradient('classic_ig', 0, r*0.7, [
+      { offset: 0, color: '#0a0012' },
+      { offset: 1, color: 'rgba(0,0,0,0.88)' }
+    ]);
+    ctx.beginPath(); ctx.arc(0, 0, r*0.7, 0, Math.PI*2); ctx.fillStyle=ig; ctx.fill();
+  }
+
+  // Highlight glint
+  ctx.beginPath(); ctx.arc(-r*0.2, -r*0.2, r*0.18, 0, Math.PI*2);
+  ctx.fillStyle='rgba(255,255,255,0.1)'; ctx.fill();
+  ctx.restore();
+}
+
+function drawDiamondStar(x, y, size) {
+  ctx.save(); ctx.fillStyle='rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.moveTo(x,y-size); ctx.quadraticCurveTo(x,y,x+size,y);
+  ctx.quadraticCurveTo(x,y,x,y+size); ctx.quadraticCurveTo(x,y,x-size,y);
+  ctx.quadraticCurveTo(x,y,x,y-size); ctx.fill(); ctx.restore();
+}
+
+function drawLabel(cx, cy, r, name, color) {
+  const fs = Math.max(9, Math.round(11*camZoom));
+  ctx.font = `bold ${fs}px Outfit`; ctx.textAlign='center'; ctx.textBaseline='top';
+  ctx.shadowColor = color || '#fff'; ctx.shadowBlur = 5;
+  ctx.fillStyle = '#fff';
+  ctx.fillText(name.substring(0,14), cx, cy+r+8);
+  ctx.shadowBlur = 0;
+}
+
+// ═══════════════════════════════════════════════════
+//  MINIMAP
+// ═══════════════════════════════════════════════════
+function drawMinimap() {
+  const S = 110;
+  mmCtx.clearRect(0,0,S,S);
+
+  // Zone quads
+  ZONES.forEach((z,i) => {
+    const qx=(i%2)*S/2, qy=Math.floor(i/2)*S/2;
+    mmCtx.fillStyle=hexToRgba(z.accent,0.07); mmCtx.fillRect(qx,qy,S/2,S/2);
+  });
+  mmCtx.strokeStyle='rgba(255,255,255,0.1)'; mmCtx.lineWidth=0.5;
+  mmCtx.beginPath(); mmCtx.moveTo(S/2,0); mmCtx.lineTo(S/2,S); mmCtx.stroke();
+  mmCtx.beginPath(); mmCtx.moveTo(0,S/2); mmCtx.lineTo(S,S/2); mmCtx.stroke();
+
+  // Items dots
+  for (const it of items) {
+    if (it.absorbed) continue;
+    const mx_ = it.x/WORLD*S, my_ = it.y/WORLD*S;
+    mmCtx.fillStyle = it.c || '#fff';
+    mmCtx.fillRect(mx_-1, my_-1, 2, 2);
+  }
+
+  // Remote players
+  for (const [,rp] of remotePlayers) {
+    if (!rp.alive) continue;
+    const mx_=rp.x/WORLD*S, my_=rp.y/WORLD*S;
+    mmCtx.beginPath(); mmCtx.arc(mx_,my_,2.5,0,Math.PI*2);
+    mmCtx.fillStyle=rp.color||'#ff6eb4'; mmCtx.fill();
+  }
+
+  // Local player
+  if (player && !isDead && !spectating) {
+    const px=player.x/WORLD*S, py=player.y/WORLD*S;
+    mmCtx.beginPath(); mmCtx.arc(px,py,3.8,0,Math.PI*2);
+    mmCtx.fillStyle=player.color||'#fff'; mmCtx.fill();
+    mmCtx.strokeStyle='#fff'; mmCtx.lineWidth=1.5; mmCtx.stroke();
+    // Viewport rect
+    const vw=(W/WORLD*S)/camZoom, vh=(H/WORLD*S)/camZoom;
+    mmCtx.strokeStyle='rgba(255,255,255,0.18)'; mmCtx.lineWidth=0.7;
+    mmCtx.strokeRect(px-vw/2,py-vh/2,vw,vh);
+  }
+}
+
+// ═══════════════════════════════════════════════════
+//  ANNOUNCEMENTS & TOASTS & FLASH
+// ═══════════════════════════════════════════════════
+function showAnnouncement(txt) {
+  const el = document.getElementById('alert-announcer');
+  if (!el) return;
+  el.textContent = txt;
+  el.classList.add('active');
+  setTimeout(() => el.classList.remove('active'), 2500);
+}
+
+function showToast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  wrap.appendChild(t);
+  setTimeout(() => { try { t.remove(); } catch(e) {} }, 2300);
+}
+
+function flashZone(z) {
+  const el = document.getElementById('zone-flash');
+  if (!el) return;
+  el.style.background = `radial-gradient(ellipse at 50% 50%, ${hexToRgba(z.accent,0.14)}, transparent 72%)`;
+  el.style.opacity = '1';
+  setTimeout(() => { el.style.opacity = '0'; }, 260);
+}
+
+// ═══════════════════════════════════════════════════
+//  LOBBY TABS
+// ═══════════════════════════════════════════════════
+function switchTab(name) {
+  document.querySelectorAll('.lobby-tab-btn').forEach(btn => btn.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  const activeBtn = document.getElementById(`tab-btn-${name}`);
+  if (activeBtn) activeBtn.classList.add('active');
+  const pane = document.getElementById(`tab-${name}`);
+  if (pane) pane.classList.add('active');
+  if (name === 'skins') renderSkins();
+  if (name === 'missions') renderMissions();
+  if (name === 'achievements') renderAchievements();
+  if (name === 'rewards') renderDailyRewards();
+}
+
+function renderSkins() {
+  const c = document.getElementById('skins-container'); if (!c) return;
+  c.innerHTML = SKINS.map(s => {
+    const locked = level < s.lvl, selected = activeSkin === s.id;
+    return `<div class="skin-item ${selected?'selected':''} ${locked?'locked':''}" onclick="selectSkin('${s.id}',${locked})">
+      <div class="skin-preview-dot" style="background:radial-gradient(circle,${s.c},#0a0012)"></div>
+      <div class="skin-name">${s.name}</div>
+      ${locked ? `<div class="skin-req">Level ${s.lvl} Required</div><div class="skin-lock-badge">🔒</div>` : `<div class="skin-req">✅ Unlocked</div>`}
+    </div>`;
+  }).join('');
+}
+
+function selectSkin(id, locked) {
+  if (locked) { showToast('🔒 Locked! Level up to unlock this skin.'); return; }
+  activeSkin = id; saveProgression(); renderSkins();
+  if (player) player.color = SKINS.find(s=>s.id===id)?.c || '#b06bff';
+}
+
+function renderMissions() {
+  const c = document.getElementById('missions-container'); if (!c) return;
+  c.innerHTML = missions.map(m => {
+    const pct = Math.min(100, (m.progress/m.target)*100);
+    return `<div class="mission-card">
+      <div class="mission-desc">${m.text}</div>
+      <div class="mission-prog-row"><div class="mission-bar-bg"><div class="mission-bar-fill" style="width:${pct}%"></div></div><span class="mission-prog-val">${m.progress}/${m.target}</span></div>
+      <div class="mission-reward">+${m.xp} XP ${m.done?'✅ Complete':'⏳ Active'}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderAchievements() {
+  const c = document.getElementById('achievements-container'); if (!c) return;
+  c.innerHTML = achievements.map(a => `<div class="ach-card ${a.done?'unlocked':''}">
+    <span class="ach-icon">${a.done?'🏆':'🔒'}</span>
+    <div class="ach-info"><span class="ach-title">${a.title}</span><span class="ach-desc">${a.desc}</span></div>
+    ${a.done?'<span class="ach-check">✅ Claimed</span>':''}
+  </div>`).join('');
+}
+
+function renderDailyRewards() {
+  const c = document.getElementById('rewards-container'); if (!c) return;
+  const hoursLeft = (Date.now()-lastClaimTime)/3600000;
+  const claimable = hoursLeft >= 24 || lastClaimTime === 0;
+  const rewards = [
+    {d:1,icon:'✨',val:'+100 XP'},{d:2,icon:'💅',val:'+200 XP'},{d:3,icon:'🍓',val:'Strawberry Skin'},
+    {d:4,icon:'💋',val:'+400 XP'},{d:5,icon:'🧪',val:'+600 XP'},{d:6,icon:'🌈',val:'Holographic Skin'},{d:7,icon:'💎',val:'Diamond Skin'}
+  ];
+  c.innerHTML = rewards.map((l,i) => {
+    const claimed=claimedDays>i, today=claimedDays===i;
+    return `<div class="reward-day ${claimed?'claimed':''}${today?' today':''}">
+      <span class="reward-day-title">Day ${l.d}</span>
+      <span class="reward-day-icon">${l.icon}</span>
+      <span class="reward-day-amt">${l.val}</span>
+    </div>`;
+  }).join('');
+  const btn = document.getElementById('claim-btn');
+  if (!btn) return;
+  if (claimedDays >= 7) { btn.textContent='All Days Claimed! 🎉'; btn.disabled=true; }
+  else if (claimable) { btn.textContent="Claim Today's Reward! ✨"; btn.disabled=false; }
+  else { btn.textContent=`Claim in ${(24-hoursLeft).toFixed(1)} hrs`; btn.disabled=true; }
+}
+
+document.getElementById('claim-btn').addEventListener('click', () => {
+  const xpVals = [100,200,500,400,600,1000,2000];
+  const xpGain = xpVals[Math.min(claimedDays, xpVals.length-1)];
+  addXP(xpGain);
+  if (claimedDays===2) { showToast('🍓 Strawberry Milk Skin unlocked!'); }
+  if (claimedDays===5) { showToast('🌈 Holographic Skin unlocked!'); }
+  if (claimedDays===6) { showToast('💎 Diamond Sparkle Skin unlocked!'); }
+  claimedDays++; lastClaimTime=Date.now(); saveProgression();
+  unlockAchievement('a5'); renderDailyRewards();
+  showToast(`+${xpGain} XP claimed!`);
+});
+
+// ═══════════════════════════════════════════════════
+//  SHARE CARD
+// ═══════════════════════════════════════════════════
+function showShareCard() {
+  if (EL.shareName) EL.shareName.textContent = myName || 'Player';
+  if (EL.shareLevel) EL.shareLevel.textContent = `Beauty Level ${level}`;
+  if (EL.shareScore) EL.shareScore.textContent = score.toLocaleString();
+  if (EL.shareKills) EL.shareKills.textContent = killsThisMatch;
+  const m=Math.floor(survivalTimeThisMatch/60), s=survivalTimeThisMatch%60;
+  if (EL.shareTime) EL.shareTime.textContent = `${m}:${s.toString().padStart(2,'0')}`;
+  if (EL.shareStreak) EL.shareStreak.textContent = maxStreakThisMatch;
+  const skinEmoji = SKINS.find(s=>s.id===activeSkin)?.emoji || '💄';
+  if (EL.shareAvatarSkin) EL.shareAvatarSkin.textContent = skinEmoji;
+  if (EL.shareCardOverlay) EL.shareCardOverlay.style.display = 'flex';
+}
+
+function closeShareCard() {
+  document.getElementById('share-card-overlay').style.display = 'none';
+}
+
+// ═══════════════════════════════════════════════════
+//  LOBBY BACKGROUND ANIMATION
+// ═══════════════════════════════════════════════════
+let lobbyAngle = 0;
+
+function runLobbyFrame() {
+  if (gameRunning) { lobbyRafId = null; return; }
+  lobbyAngle += 0.003;
+  camX = WORLD/2 + Math.cos(lobbyAngle)*350;
+  camY = WORLD/2 + Math.sin(lobbyAngle)*350;
+  camZoom = 0.82;
+
+  ctx.fillStyle = '#06010b';
+  ctx.fillRect(0,0,W,H);
+
+  const gStep = 95*camZoom;
+  const gOx = ((-camX*camZoom+W/2)%gStep+gStep)%gStep;
+  const gOy = ((-camY*camZoom+H/2)%gStep+gStep)%gStep;
+  ctx.strokeStyle='rgba(255,110,180,0.03)'; ctx.lineWidth=1;
+  for (let x=gOx; x<W; x+=gStep) { ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,H); ctx.stroke(); }
+  for (let y=gOy; y<H; y+=gStep) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(W,y); ctx.stroke(); }
+
+  frame++;
+
+  // Ensure lobby items exist
+  if (items.length < 40) {
+    for (let i=items.length; i<50; i++) {
+      const c=COSMETICS[Math.floor(Math.random()*COSMETICS.length)];
+      items.push({ id:'lobby_'+i, x:Math.random()*WORLD, y:Math.random()*WORLD, ...c, angle:Math.random()*Math.PI*2, spin:(Math.random()-0.5)*0.018, bobOff:Math.random()*Math.PI*2, vx:0, vy:0, pulling:false, absorbed:false });
+    }
+  }
+
+  // Draw lobby items (no player context, so no locking)
+  for (let it of items) {
+    it.angle += it.spin;
+    const [sx,sy] = w2s(it.x, it.y);
+    if (sx<-60||sx>W+60||sy<-60||sy>H+60) continue;
+    const bob = Math.sin(frame*0.05+it.bobOff)*3*camZoom;
+    ctx.save();
+    ctx.translate(sx, sy+bob);
+    ctx.rotate(it.angle);
+    ctx.scale(camZoom, camZoom);
+    ctx.globalAlpha = 0.7;
+
+    const emojiCanvas = getEmojiCanvas(it.e);
+    const drawSz = it.sz * 2.6;
+    ctx.drawImage(emojiCanvas, -drawSz/2, -drawSz/2, drawSz, drawSz);
+    ctx.restore();
+  }
+
+  lobbyRafId = requestAnimationFrame(runLobbyFrame);
+}
+
+function startLobbyLoop() {
+  if (lobbyRafId) cancelAnimationFrame(lobbyRafId);
+  items = [];
+  runLobbyFrame();
+}
+
+// ═══════════════════════════════════════════════════
+//  MAIN GAME LOOP
+// ═══════════════════════════════════════════════════
+function gameLoop() {
+  if (!gameRunning) return;
+  RAF = requestAnimationFrame(gameLoop);
+  update();
+  render();
+}
+
+// ── INIT ──
+initDOMRefs();
+loadProgression();
+renderSkins();
+startLobbyLoop();
+</script>
+</body>
+</html>

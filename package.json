@@ -1,0 +1,23 @@
+{
+  "name": "gloss-crush",
+  "version": "2.0.0",
+  "description": "GLOSS CRUSH – Multiplayer Beauty Arcade Game",
+  "main": "gloss-crush-server.js",
+  "scripts": {
+    "start": "node gloss-crush-server.js",
+    "dev":   "nodemon gloss-crush-server.js"
+  },
+  "keywords": ["game", "multiplayer", "socket.io", "arcade", "beauty"],
+  "license": "MIT",
+  "dependencies": {
+    "cors":      "^2.8.5",
+    "express":   "^4.18.2",
+    "socket.io": "^4.7.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
